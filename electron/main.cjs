@@ -2,10 +2,18 @@ const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } = require(
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { createTransferSession } = require('./transferServer.cjs')
+const { saveUniqueImage } = require('./transferFiles.cjs')
 
 const isDev = !app.isPackaged
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
+}, async (bytes, name) => {
+  try { return await saveUniqueImage(app.getPath('downloads'), bytes, name) }
+  catch (cause) {
+    const error = new Error(`无法保存到下载文件夹：${cause.message}`)
+    error.saveFailed = true
+    throw error
+  }
 })
 
 function createWindow() {
@@ -80,13 +88,10 @@ app.whenReady().then(() => {
     const item = transfer.getIncoming(id)
     return item ? { bytes: item.bytes, type: item.type } : null
   })
-  ipcMain.handle('transfer:save', async (_event, id) => {
+  ipcMain.handle('transfer:reveal', (_event, id) => {
     const item = transfer.getIncoming(id)
     if (!item) throw new Error('图片不存在或会话已结束')
-    const result = await dialog.showSaveDialog({ defaultPath: item.name })
-    if (result.canceled || !result.filePath) return false
-    await fs.writeFile(result.filePath, item.bytes)
-    return true
+    shell.showItemInFolder(path.join(app.getPath('downloads'), item.name))
   })
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })

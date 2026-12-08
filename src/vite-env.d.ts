@@ -11,7 +11,7 @@ interface Window {
     stopTransfer: () => Promise<TransferState>
     addTransferImage: (bytes: Uint8Array, name: string) => Promise<string>
     readTransferImage: (id: string) => Promise<{ bytes: Uint8Array; type: string } | null>
-    saveTransferImage: (id: string) => Promise<boolean>
+    revealTransferImage: (id: string) => Promise<void>
     onTransferUpdate: (callback: (state: TransferState) => void) => () => void
     onOpenShortcut: (callback: () => void) => () => void
   }

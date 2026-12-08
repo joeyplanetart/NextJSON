@@ -12,6 +12,8 @@ const picker = document.getElementById('picker');
 const status = document.getElementById('status');
 const files = document.getElementById('files');
 const badge = document.getElementById('badge');
+let connected = true;
+let uploading = false;
 function message(text, error) { status.textContent = text; status.classList.toggle('error', !!error); }
 function formatSize(size) { return size >= 1048576 ? (size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(size / 1024)) + ' KB'; }
 async function refresh() {
@@ -31,15 +33,16 @@ async function refresh() {
       const link = document.createElement('a'); link.href = '/api/file/' + encodeURIComponent(item.id) + '?token=' + token; link.download = item.name; link.textContent = '下载';
       row.append(img, info, link); files.append(row);
     }
-    badge.textContent = '已连接'; badge.style.color = '#9fdfbd'; picker.disabled = false;
+    connected = true; badge.textContent = '已连接'; badge.style.color = '#9fdfbd'; picker.disabled = uploading;
   } catch {
-    badge.textContent = '连接已断开'; badge.style.color = '#ffb0b0'; picker.disabled = true;
+    connected = false; badge.textContent = '连接已断开'; badge.style.color = '#ffb0b0'; picker.disabled = true;
     files.replaceChildren(); const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = 'Mac 已停止共享'; files.append(empty);
     message('会话已结束，请在 Mac 上重新开启并扫描新的二维码。', true);
   }
 }
 picker.addEventListener('change', async () => {
-  const selected = Array.from(picker.files || []); picker.disabled = true;
+  if (!connected) return;
+  const selected = Array.from(picker.files || []); uploading = true; picker.disabled = true;
   for (let index = 0; index < selected.length; index++) {
     const file = selected[index];
     if (file.size > 20 * 1024 * 1024) { message(file.name + ' 超过 20 MB', true); continue; }
@@ -47,10 +50,11 @@ picker.addEventListener('change', async () => {
     try {
       const response = await fetch('/api/upload?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'X-Transfer-Token': token, 'Content-Type': 'application/octet-stream' }, body: file });
       if (!response.ok) throw new Error(await response.text());
-      message('已上传 ' + file.name + '，请在 Mac 上查看。', false);
+      const saved = await response.json();
+      message('已成功保存到 Mac 下载文件夹：' + saved.name, false);
     } catch (error) { message(file.name + ' 上传失败：' + error.message, true); }
   }
-  picker.value = ''; picker.disabled = false;
+  picker.value = ''; uploading = false; picker.disabled = !connected;
 });
 refresh(); setInterval(refresh, 2000);
 </script></body></html>`

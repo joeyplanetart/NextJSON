@@ -33,7 +33,7 @@ function safeName(name, type) {
   return clean.toLowerCase().endsWith(extension) || (type === 'image/heic' && clean.toLowerCase().endsWith('.heif')) ? clean : `${clean}${extension}`
 }
 
-function createTransferSession(onChange = () => {}) {
+function createTransferSession(onChange = () => {}, saveIncoming = async (_bytes, name) => name) {
   let server = null
   let token = ''
   let port = 0
@@ -104,9 +104,13 @@ function createTransferSession(onChange = () => {}) {
           if (size > MAX_FILE_BYTES) throw new Error('图片不能超过 20 MB')
           chunks.push(chunk)
         }
-        const id = store(Buffer.concat(chunks), url.searchParams.get('name'), 'incoming')
-        response(res, 201, JSON.stringify({ id }), 'application/json; charset=utf-8')
-      } catch (error) { if (!res.headersSent) response(res, 400, error.message) }
+        const data = Buffer.concat(chunks)
+        const type = imageType(data)
+        if (!type) throw new Error('仅支持 PNG、JPG、WebP、GIF、HEIC 图片')
+        const savedName = await saveIncoming(data, safeName(url.searchParams.get('name'), type))
+        const id = store(data, savedName, 'incoming')
+        response(res, 201, JSON.stringify({ id, name: savedName }), 'application/json; charset=utf-8')
+      } catch (error) { if (!res.headersSent) response(res, error.saveFailed ? 500 : 400, error.message) }
       return
     }
     response(res, 404, 'Not found')
