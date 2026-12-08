@@ -1,10 +1,14 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, shell } = require('electron')
 const fs = require('node:fs/promises')
+const os = require('node:os')
 const path = require('node:path')
+const { execFile } = require('node:child_process')
+const { promisify } = require('node:util')
 const { createTransferSession } = require('./transferServer.cjs')
 const { saveUniqueImage } = require('./transferFiles.cjs')
 
 const isDev = !app.isPackaged
+const execFileAsync = promisify(execFile)
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
 }, async (bytes, name) => {
@@ -92,6 +96,27 @@ app.whenReady().then(() => {
     const item = transfer.getIncoming(id)
     if (!item) throw new Error('图片不存在或会话已结束')
     shell.showItemInFolder(path.join(app.getPath('downloads'), item.name))
+  })
+  ipcMain.handle('transfer:copy-image', async (_event, id) => {
+    const item = transfer.getIncoming(id)
+    if (!item) throw new Error('图片不存在或会话已结束')
+    let image = nativeImage.createFromBuffer(item.bytes)
+    if (image.isEmpty()) {
+      const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextjson-copy-'))
+      try {
+        const source = path.join(tempDir, item.name)
+        const output = path.join(tempDir, 'clipboard.png')
+        await fs.writeFile(source, item.bytes)
+        await execFileAsync('/usr/bin/sips', ['-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
+        image = nativeImage.createFromBuffer(await fs.readFile(output))
+      } catch { /* Some formats are not supported by the system image decoder. */ }
+      finally { await fs.rm(tempDir, { recursive: true, force: true }) }
+    }
+    if (image.isEmpty()) throw new Error('此图片格式无法复制，请先转换为 PNG 或 JPG')
+    clipboard.writeImage(image)
+    const copied = clipboard.readImage()
+    if (copied.isEmpty()) throw new Error('无法写入系统剪贴板')
+    return copied.getSize()
   })
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })

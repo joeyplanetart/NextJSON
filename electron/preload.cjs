@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('nextjson', {
   addTransferImage: (bytes, name) => ipcRenderer.invoke('transfer:add', { bytes, name }),
   readTransferImage: id => ipcRenderer.invoke('transfer:read', id),
   revealTransferImage: id => ipcRenderer.invoke('transfer:reveal', id),
+  copyTransferImage: id => ipcRenderer.invoke('transfer:copy-image', id),
   onTransferUpdate: callback => {
     const listener = (_event, state) => callback(state)
     ipcRenderer.on('transfer:update', listener)
