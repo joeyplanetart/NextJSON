@@ -6,6 +6,16 @@ interface Window {
     saveFile: (content: string, name?: string, format?: 'json' | 'yaml' | 'xml') => Promise<boolean>
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
+    transferState: () => Promise<TransferState>
+    startTransfer: () => Promise<TransferState>
+    stopTransfer: () => Promise<TransferState>
+    addTransferImage: (bytes: Uint8Array, name: string) => Promise<string>
+    readTransferImage: (id: string) => Promise<{ bytes: Uint8Array; type: string } | null>
+    saveTransferImage: (id: string) => Promise<boolean>
+    onTransferUpdate: (callback: (state: TransferState) => void) => () => void
     onOpenShortcut: (callback: () => void) => () => void
   }
 }
+
+interface TransferFile { id: string; name: string; type: string; size: number; direction: 'incoming' | 'outgoing'; createdAt: number }
+interface TransferState { active: boolean; port: number; token: string; addresses: string[]; files: TransferFile[] }

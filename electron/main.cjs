@@ -1,8 +1,12 @@
 const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } = require('electron')
 const fs = require('node:fs/promises')
 const path = require('node:path')
+const { createTransferSession } = require('./transferServer.cjs')
 
 const isDev = !app.isPackaged
+const transfer = createTransferSession(state => {
+  for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
+})
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -29,6 +33,7 @@ function createWindow() {
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
   })
+  win.webContents.on('will-navigate', event => event.preventDefault())
 
   win.webContents.on('before-input-event', (event, input) => {
     if (input.meta && input.key.toLowerCase() === 'o') {
@@ -36,6 +41,7 @@ function createWindow() {
       win.webContents.send('app:open-shortcut')
     }
   })
+  win.on('closed', () => { void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -66,6 +72,22 @@ app.whenReady().then(() => {
     return true
   })
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text))
+  ipcMain.handle('transfer:state', () => transfer.state())
+  ipcMain.handle('transfer:start', () => transfer.start())
+  ipcMain.handle('transfer:stop', () => transfer.stop())
+  ipcMain.handle('transfer:add', (_event, { bytes, name }) => transfer.addOutgoing(bytes, name))
+  ipcMain.handle('transfer:read', (_event, id) => {
+    const item = transfer.getIncoming(id)
+    return item ? { bytes: item.bytes, type: item.type } : null
+  })
+  ipcMain.handle('transfer:save', async (_event, id) => {
+    const item = transfer.getIncoming(id)
+    if (!item) throw new Error('图片不存在或会话已结束')
+    const result = await dialog.showSaveDialog({ defaultPath: item.name })
+    if (result.canceled || !result.filePath) return false
+    await fs.writeFile(result.filePath, item.bytes)
+    return true
+  })
   createWindow()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })

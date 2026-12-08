@@ -5,6 +5,17 @@ contextBridge.exposeInMainWorld('nextjson', {
   saveFile: (content, name, format) => ipcRenderer.invoke('file:save', { content, name, format }),
   saveImage: (bytes, name, format) => ipcRenderer.invoke('image:save', { bytes, name, format }),
   copy: text => ipcRenderer.send('clipboard:write', text),
+  transferState: () => ipcRenderer.invoke('transfer:state'),
+  startTransfer: () => ipcRenderer.invoke('transfer:start'),
+  stopTransfer: () => ipcRenderer.invoke('transfer:stop'),
+  addTransferImage: (bytes, name) => ipcRenderer.invoke('transfer:add', { bytes, name }),
+  readTransferImage: id => ipcRenderer.invoke('transfer:read', id),
+  saveTransferImage: id => ipcRenderer.invoke('transfer:save', id),
+  onTransferUpdate: callback => {
+    const listener = (_event, state) => callback(state)
+    ipcRenderer.on('transfer:update', listener)
+    return () => ipcRenderer.removeListener('transfer:update', listener)
+  },
   onOpenShortcut: callback => {
     const listener = () => callback()
     ipcRenderer.on('app:open-shortcut', listener)
