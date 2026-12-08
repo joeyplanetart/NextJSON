@@ -36,10 +36,8 @@ export default function MobileTransferTool() {
 
   const incoming = state.files.filter(file => file.direction === 'incoming').reverse()
   const outgoing = state.files.filter(file => file.direction === 'outgoing').reverse()
-  useEffect(() => {
-    if (!incoming.length) setSelectedId('')
-    else if (!incoming.some(file => file.id === selectedId)) setSelectedId(incoming[0].id)
-  }, [incoming.map(file => file.id).join(','), selectedId])
+  const latestIncomingId = incoming[0]?.id || ''
+  useEffect(() => { setSelectedId(latestIncomingId) }, [latestIncomingId])
   useEffect(() => {
     let cancelled = false
     let objectUrl = ''
