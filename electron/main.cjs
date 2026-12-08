@@ -6,6 +6,7 @@ const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
 const { createTransferSession } = require('./transferServer.cjs')
 const { saveUniqueImage } = require('./transferFiles.cjs')
+const { jpegOrientation, stripPngExif, transforms } = require('./imageOrientation.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
@@ -100,16 +101,17 @@ app.whenReady().then(() => {
   ipcMain.handle('transfer:copy-image', async (_event, id) => {
     const item = transfer.getIncoming(id)
     if (!item) throw new Error('图片不存在或会话已结束')
-    let image = nativeImage.createFromBuffer(item.bytes)
+    const orientation = item.type === 'image/jpeg' ? jpegOrientation(item.bytes) : 1
+    let image = orientation === 1 ? nativeImage.createFromBuffer(item.bytes) : nativeImage.createEmpty()
     if (image.isEmpty()) {
       const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextjson-copy-'))
       try {
         const source = path.join(tempDir, item.name)
         const output = path.join(tempDir, 'clipboard.png')
         await fs.writeFile(source, item.bytes)
-        await execFileAsync('/usr/bin/sips', ['-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
-        image = nativeImage.createFromBuffer(await fs.readFile(output))
-      } catch { /* Some formats are not supported by the system image decoder. */ }
+        await execFileAsync('/usr/bin/sips', [...(transforms[orientation] || []), '-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
+        image = nativeImage.createFromBuffer(stripPngExif(await fs.readFile(output)))
+      } catch { throw new Error('无法按照片方向复制图片，请尝试先转换为 PNG') }
       finally { await fs.rm(tempDir, { recursive: true, force: true }) }
     }
     if (image.isEmpty()) throw new Error('此图片格式无法复制，请先转换为 PNG 或 JPG')
