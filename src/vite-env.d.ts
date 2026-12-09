@@ -7,6 +7,9 @@ interface Window {
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
     replayRequest: (request: import('./httpTools').ReplayRequest) => Promise<import('./httpTools').ReplayResponse>
+    repeatRequests: (options: import('./repeatRequest').RepeatOptions) => Promise<import('./repeatRequest').RepeatReport>
+    cancelRepeatRequests: () => Promise<boolean>
+    onRepeatProgress: (callback: (progress: import('./repeatRequest').RepeatProgress) => void) => () => void
     loadHttpVariables: () => Promise<{ name: string; value: string }[]>
     saveHttpVariables: (variables: { name: string; value: string }[]) => Promise<boolean>
     transferState: () => Promise<TransferState>

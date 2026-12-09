@@ -25,9 +25,12 @@ function validateReplayRequest(input) {
   return { method, url: url.toString(), headers, body }
 }
 
-async function replayRequest(input, fetcher = fetch) {
+async function replayRequest(input, fetcher = fetch, externalSignal) {
   const request = validateReplayRequest(input)
   const controller = new AbortController()
+  const abort = () => controller.abort()
+  if (externalSignal?.aborted) controller.abort()
+  else externalSignal?.addEventListener('abort', abort, { once: true })
   const timer = setTimeout(() => controller.abort(), 30_000)
   const started = performance.now()
   try {
@@ -64,9 +67,10 @@ async function replayRequest(input, fetcher = fetch) {
       truncated,
     }
   } catch (cause) {
+    if (externalSignal?.aborted) throw new Error('重复测试已取消')
     if (controller.signal.aborted) throw new Error('请求超过 30 秒，已取消')
     throw new Error(cause instanceof Error ? `请求失败：${cause.message}` : '请求失败')
-  } finally { clearTimeout(timer) }
+  } finally { clearTimeout(timer); externalSignal?.removeEventListener('abort', abort) }
 }
 
 module.exports = { replayRequest, validateReplayRequest }

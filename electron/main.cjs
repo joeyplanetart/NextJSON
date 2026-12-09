@@ -8,10 +8,12 @@ const { createTransferSession } = require('./transferServer.cjs')
 const { saveUniqueImage } = require('./transferFiles.cjs')
 const { jpegOrientation, stripPngExif, transforms } = require('./imageOrientation.cjs')
 const { replayRequest } = require('./replayRequest.cjs')
+const { repeatRequests } = require('./repeatRequest.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
 const variablesFile = () => path.join(app.getPath('userData'), 'http-variables.bin')
+const repeatControllers = new Map()
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
 }, async (bytes, name) => {
@@ -40,6 +42,7 @@ function createWindow() {
       sandbox: true,
     },
   })
+  const webContentsId = win.webContents.id
 
   if (isDev) win.loadURL('http://localhost:5173')
   else win.loadFile(path.join(__dirname, '../dist/index.html'))
@@ -56,7 +59,7 @@ function createWindow() {
       win.webContents.send('app:open-shortcut')
     }
   })
-  win.on('closed', () => { void transfer.stop() })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -88,6 +91,15 @@ app.whenReady().then(() => {
   })
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text))
   ipcMain.handle('http:replay', (_event, request) => replayRequest(request))
+  ipcMain.handle('http:repeat', async (event, options) => {
+    const sender = event.sender
+    if (repeatControllers.has(sender.id)) throw new Error('已有重复测试正在进行')
+    const controller = new AbortController()
+    repeatControllers.set(sender.id, controller)
+    try { return await repeatRequests(options, { signal: controller.signal, onProgress: progress => { if (!sender.isDestroyed()) sender.send('http:repeat:progress', progress) } }) }
+    finally { repeatControllers.delete(sender.id) }
+  })
+  ipcMain.handle('http:repeat:cancel', event => { const controller = repeatControllers.get(event.sender.id); controller?.abort(); return Boolean(controller) })
   ipcMain.handle('http:variables:load', async () => {
     if (!safeStorage.isEncryptionAvailable()) return []
     try { return JSON.parse(safeStorage.decryptString(await fs.readFile(variablesFile()))) }

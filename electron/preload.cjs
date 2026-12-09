@@ -6,6 +6,13 @@ contextBridge.exposeInMainWorld('nextjson', {
   saveImage: (bytes, name, format) => ipcRenderer.invoke('image:save', { bytes, name, format }),
   copy: text => ipcRenderer.send('clipboard:write', text),
   replayRequest: request => ipcRenderer.invoke('http:replay', request),
+  repeatRequests: options => ipcRenderer.invoke('http:repeat', options),
+  cancelRepeatRequests: () => ipcRenderer.invoke('http:repeat:cancel'),
+  onRepeatProgress: callback => {
+    const listener = (_event, progress) => callback(progress)
+    ipcRenderer.on('http:repeat:progress', listener)
+    return () => ipcRenderer.removeListener('http:repeat:progress', listener)
+  },
   loadHttpVariables: () => ipcRenderer.invoke('http:variables:load'),
   saveHttpVariables: variables => ipcRenderer.invoke('http:variables:save', variables),
   transferState: () => ipcRenderer.invoke('transfer:state'),
