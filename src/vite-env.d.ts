@@ -6,6 +6,9 @@ interface Window {
     saveFile: (content: string, name?: string, format?: 'json' | 'yaml' | 'xml') => Promise<boolean>
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
+    replayRequest: (request: import('./httpTools').ReplayRequest) => Promise<import('./httpTools').ReplayResponse>
+    loadHttpVariables: () => Promise<{ name: string; value: string }[]>
+    saveHttpVariables: (variables: { name: string; value: string }[]) => Promise<boolean>
     transferState: () => Promise<TransferState>
     startTransfer: () => Promise<TransferState>
     stopTransfer: () => Promise<TransferState>

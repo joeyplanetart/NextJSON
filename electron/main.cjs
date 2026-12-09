@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, shell } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell } = require('electron')
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -7,9 +7,11 @@ const { promisify } = require('node:util')
 const { createTransferSession } = require('./transferServer.cjs')
 const { saveUniqueImage } = require('./transferFiles.cjs')
 const { jpegOrientation, stripPngExif, transforms } = require('./imageOrientation.cjs')
+const { replayRequest } = require('./replayRequest.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
+const variablesFile = () => path.join(app.getPath('userData'), 'http-variables.bin')
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
 }, async (bytes, name) => {
@@ -85,6 +87,19 @@ app.whenReady().then(() => {
     return true
   })
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text))
+  ipcMain.handle('http:replay', (_event, request) => replayRequest(request))
+  ipcMain.handle('http:variables:load', async () => {
+    if (!safeStorage.isEncryptionAvailable()) return []
+    try { return JSON.parse(safeStorage.decryptString(await fs.readFile(variablesFile()))) }
+    catch (cause) { if (cause.code === 'ENOENT') return []; throw new Error('无法读取已保存的环境变量') }
+  })
+  ipcMain.handle('http:variables:save', async (_event, variables) => {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('此设备无法安全保存环境变量')
+    if (!Array.isArray(variables) || variables.length > 30 || variables.some(item => !item || typeof item.name !== 'string' || typeof item.value !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(item.name) || item.value.length > 16_384)) throw new Error('环境变量无效')
+    await fs.mkdir(app.getPath('userData'), { recursive: true })
+    await fs.writeFile(variablesFile(), safeStorage.encryptString(JSON.stringify(variables)), { mode: 0o600 })
+    return true
+  })
   ipcMain.handle('transfer:state', () => transfer.state())
   ipcMain.handle('transfer:start', () => transfer.start())
   ipcMain.handle('transfer:stop', () => transfer.stop())

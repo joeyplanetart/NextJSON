@@ -7,7 +7,7 @@ import { StreamLanguage, HighlightStyle, syntaxHighlighting } from '@codemirror/
 import { go } from '@codemirror/legacy-modes/mode/go'
 import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
-import { Check, CircleAlert, ClipboardCopy, Code2, RotateCcw, Sparkles } from 'lucide-react'
+import { Check, CircleAlert, ClipboardCopy, Code2, Play, RotateCcw, Sparkles } from 'lucide-react'
 import { codeLanguages, convertCurl, type CodeLanguage, type Conversion } from './curlConversion'
 import './curlConverter.css'
 
@@ -32,7 +32,7 @@ const outputHighlight = HighlightStyle.define([
 
 const sample = `curl 'https://api.example.com/v1/items?limit=10' -X POST -H 'accept: application/json' -H 'content-type: application/json' --data-raw '{"name":"NextJSON","active":true}'`
 
-export default function CurlConverterTool() {
+export default function CurlConverterTool({ onReplay }: { onReplay?: (source: string) => void }) {
   const [input, setInput] = useState('')
   const [language, setLanguage] = useState<CodeLanguage>('python')
   const [results, setResults] = useState<Record<CodeLanguage, Conversion> | null>(null)
@@ -77,7 +77,7 @@ export default function CurlConverterTool() {
   return <main className="curl-tool">
     <div className="curl-heading"><div><span className="eyebrow">DEVELOPER TOOLS</span><h1>cURL 转代码</h1><p>粘贴浏览器开发者工具复制的 cURL，请求脚本会在本机生成。</p></div><div className="curl-heading-icon"><Code2 size={25} /></div></div>
     <div className="curl-workspace">
-      <section className="curl-pane"><div className="curl-pane-heading"><span><ClipboardCopy size={16} />cURL 请求</span><button onClick={() => { setInput(sample); setResults(null); setError('') }}>填入示例</button></div><textarea aria-label="cURL 请求" value={input} onChange={event => { setInput(event.target.value); setResults(null); setError('') }} spellCheck={false} placeholder="从浏览器 Network 面板复制请求为 cURL，然后粘贴到这里…" /><div className="curl-input-footer"><button className="curl-clear-button" onClick={() => { setInput(''); setResults(null); setError('') }} disabled={!input}><RotateCcw size={14} />清空</button><button className="curl-convert-button" onClick={() => void runConversion()} disabled={busy}><Sparkles size={15} />{busy ? '转换中…' : '转换代码'}</button></div>{error && <div className="curl-error" role="alert"><CircleAlert size={15} />{error}</div>}</section>
+      <section className="curl-pane"><div className="curl-pane-heading"><span><ClipboardCopy size={16} />cURL 请求</span><button onClick={() => { setInput(sample); setResults(null); setError('') }}>填入示例</button></div><textarea aria-label="cURL 请求" value={input} onChange={event => { setInput(event.target.value); setResults(null); setError('') }} spellCheck={false} placeholder="从浏览器 Network 面板复制请求为 cURL，然后粘贴到这里…" /><div className="curl-input-footer"><button className="curl-clear-button" onClick={() => { setInput(''); setResults(null); setError('') }} disabled={!input}><RotateCcw size={14} />清空</button>{onReplay && <button className="curl-clear-button" onClick={() => onReplay(input)} disabled={!input.trim()}><Play size={14} />接口重放</button>}<button className="curl-convert-button" onClick={() => void runConversion()} disabled={busy}><Sparkles size={15} />{busy ? '转换中…' : '转换代码'}</button></div>{error && <div className="curl-error" role="alert"><CircleAlert size={15} />{error}</div>}</section>
       <section className="curl-pane curl-output-pane"><div className="curl-language-tabs" role="tablist" aria-label="输出语言">{codeLanguages.map(item => <button key={item.id} role="tab" aria-selected={language === item.id} className={language === item.id ? 'active' : ''} onClick={() => setLanguage(item.id)}>{item.label}</button>)}</div><div className="curl-output-heading"><span>{codeLanguages.find(item => item.id === language)?.detail}</span><button onClick={() => void copyOutput()} disabled={!current?.code}><ClipboardCopy size={14} />复制代码</button></div><div className="curl-code-wrap">{current?.code ? <CodeMirror value={current.code} extensions={extension} readOnly theme="none" basicSetup={{ lineNumbers: true, foldGutter: false, highlightActiveLine: false, syntaxHighlighting: false }} /> : <div className="curl-code-empty"><Code2 size={34} /><strong>{current?.error ? '当前语言转换失败' : '等待转换'}</strong><span>{current?.error || '粘贴 cURL 并点击“转换代码”'}</span></div>}</div>{current?.warnings.length ? <div className="curl-warnings"><CircleAlert size={15} /><div>{current.warnings.map((warning, index) => <p key={index}>{warning}</p>)}</div></div> : null}</section>
     </div>
     {toast && <div className="toast"><Check size={15} />{toast}</div>}
