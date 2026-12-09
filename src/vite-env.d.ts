@@ -19,6 +19,8 @@ interface Window {
     readTransferImage: (id: string) => Promise<{ bytes: Uint8Array; type: string } | null>
     revealTransferImage: (id: string) => Promise<void>
     copyTransferImage: (id: string) => Promise<{ width: number; height: number }>
+    readTransferEditSource: (id: string) => Promise<Uint8Array>
+    copyAnnotatedImage: (bytes: Uint8Array) => Promise<{ width: number; height: number }>
     onTransferUpdate: (callback: (state: TransferState) => void) => () => void
     onOpenShortcut: (callback: () => void) => () => void
   }

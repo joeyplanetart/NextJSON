@@ -25,6 +25,23 @@ const transfer = createTransferSession(state => {
   }
 })
 
+async function decodeIncomingImage(item) {
+  const orientation = item.type === 'image/jpeg' ? jpegOrientation(item.bytes) : 1
+  let image = orientation === 1 ? nativeImage.createFromBuffer(item.bytes) : nativeImage.createEmpty()
+  if (!image.isEmpty()) return image
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextjson-copy-'))
+  try {
+    const source = path.join(tempDir, path.basename(item.name))
+    const output = path.join(tempDir, 'normalized.png')
+    await fs.writeFile(source, item.bytes)
+    await execFileAsync('/usr/bin/sips', [...(transforms[orientation] || []), '-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
+    image = nativeImage.createFromBuffer(stripPngExif(await fs.readFile(output)))
+  } catch { throw new Error('无法按照片方向读取图片，请尝试先转换为 PNG') }
+  finally { await fs.rm(tempDir, { recursive: true, force: true }) }
+  if (image.isEmpty()) throw new Error('此图片格式无法编辑，请先转换为 PNG 或 JPG')
+  return image
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -128,20 +145,23 @@ app.whenReady().then(() => {
   ipcMain.handle('transfer:copy-image', async (_event, id) => {
     const item = transfer.getIncoming(id)
     if (!item) throw new Error('图片不存在或会话已结束')
-    const orientation = item.type === 'image/jpeg' ? jpegOrientation(item.bytes) : 1
-    let image = orientation === 1 ? nativeImage.createFromBuffer(item.bytes) : nativeImage.createEmpty()
-    if (image.isEmpty()) {
-      const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nextjson-copy-'))
-      try {
-        const source = path.join(tempDir, item.name)
-        const output = path.join(tempDir, 'clipboard.png')
-        await fs.writeFile(source, item.bytes)
-        await execFileAsync('/usr/bin/sips', [...(transforms[orientation] || []), '-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
-        image = nativeImage.createFromBuffer(stripPngExif(await fs.readFile(output)))
-      } catch { throw new Error('无法按照片方向复制图片，请尝试先转换为 PNG') }
-      finally { await fs.rm(tempDir, { recursive: true, force: true }) }
-    }
-    if (image.isEmpty()) throw new Error('此图片格式无法复制，请先转换为 PNG 或 JPG')
+    const image = await decodeIncomingImage(item)
+    clipboard.writeImage(image)
+    const copied = clipboard.readImage()
+    if (copied.isEmpty()) throw new Error('无法写入系统剪贴板')
+    return copied.getSize()
+  })
+  ipcMain.handle('transfer:edit-source', async (_event, id) => {
+    const item = transfer.getIncoming(id)
+    if (!item) throw new Error('图片不存在或会话已结束')
+    return (await decodeIncomingImage(item)).toPNG()
+  })
+  ipcMain.handle('transfer:copy-annotated', (_event, bytes) => {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength < 8 || bytes.byteLength > 80 * 1024 * 1024) throw new Error('标注图片数据无效或过大')
+    const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+    if (!Buffer.from(bytes.subarray(0, 8)).equals(signature)) throw new Error('标注图片必须为 PNG')
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+    if (image.isEmpty()) throw new Error('无法读取标注图片')
     clipboard.writeImage(image)
     const copied = clipboard.readImage()
     if (copied.isEmpty()) throw new Error('无法写入系统剪贴板')
