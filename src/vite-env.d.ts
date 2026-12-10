@@ -6,6 +6,14 @@ interface Window {
     saveFile: (content: string, name?: string, format?: 'json' | 'yaml' | 'xml') => Promise<boolean>
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
+    recordingSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
+    openScreenPermission: () => Promise<void>
+    requestMicrophoneAccess: () => Promise<boolean>
+    beginRecording: (sourceId: string) => Promise<{ name: string; maxDurationMs: number; maxBytes: number }>
+    appendRecording: (bytes: Uint8Array) => Promise<number>
+    finishRecording: () => Promise<RecordingSaved>
+    abortRecording: () => Promise<void>
+    revealRecording: () => Promise<void>
     localIpAddresses: () => Promise<import('./ipInfo').LocalAddress[]>
     lookupIp: (ip?: string) => Promise<import('./ipInfo').IpLookupResult>
     replayRequest: (request: import('./httpTools').ReplayRequest) => Promise<import('./httpTools').ReplayResponse>
@@ -30,3 +38,5 @@ interface Window {
 
 interface TransferFile { id: string; name: string; type: string; size: number; direction: 'incoming' | 'outgoing'; createdAt: number }
 interface TransferState { active: boolean; port: number; token: string; addresses: string[]; files: TransferFile[] }
+interface RecordingSource { id: string; name: string; kind: 'screen' | 'window'; thumbnail: string }
+interface RecordingSaved { name: string; path: string; bytes: number }

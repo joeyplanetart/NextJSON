@@ -1,6 +1,6 @@
 {
   "name": "nextjson",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -63,6 +63,9 @@
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.icns",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "录制屏幕时，可选择同时录入麦克风声音。"
+      },
       "target": [{
         "target": "dir",
         "arch": ["arm64"]

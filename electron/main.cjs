@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, safeStorage, shell } = require('electron')
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, safeStorage, session, shell, systemPreferences } = require('electron')
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -10,11 +10,14 @@ const { jpegOrientation, stripPngExif, transforms } = require('./imageOrientatio
 const { replayRequest } = require('./replayRequest.cjs')
 const { repeatRequests } = require('./repeatRequest.cjs')
 const { localAddresses, lookupIp } = require('./ipLookup.cjs')
+const { createRecordingStore } = require('./recordingStore.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
 const variablesFile = () => path.join(app.getPath('userData'), 'http-variables.bin')
 const repeatControllers = new Map()
+const recordingStore = createRecordingStore(() => app.getPath('downloads'))
+const selectedCaptureSources = new Map()
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
 }, async (bytes, name) => {
@@ -77,10 +80,18 @@ function createWindow() {
       win.webContents.send('app:open-shortcut')
     }
   })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); void transfer.stop() })
+  win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId) })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const window = BrowserWindow.getAllWindows().find(item => request.frame && item.webContents.mainFrame.processId === request.frame.processId && item.webContents.mainFrame.routingId === request.frame.routingId)
+    const sourceId = window && selectedCaptureSources.get(window.webContents.id)
+    if (!sourceId || !request.videoRequested) { callback(null); return }
+    desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
+      .then(sources => { const source = sources.find(item => item.id === sourceId); callback(source ? { video: source } : null) }, () => callback(null))
+  })
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'NextJSON', submenu: [{ role: 'about' }, { type: 'separator' }, { role: 'quit' }] },
     { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
@@ -108,6 +119,24 @@ app.whenReady().then(() => {
     return true
   })
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text))
+  ipcMain.handle('recording:sources', async () => {
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } })
+    return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', thumbnail: source.thumbnail.toDataURL() })) }
+  })
+  ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
+  ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))
+  ipcMain.handle('recording:begin', async (event, sourceId) => {
+    if (typeof sourceId !== 'string' || !/^(screen|window):\d+:\d+$/.test(sourceId)) throw new Error('请选择有效的屏幕或窗口')
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
+    if (!sources.some(source => source.id === sourceId)) throw new Error('录制来源已失效，请刷新列表')
+    const result = await recordingStore.begin(event.sender.id)
+    selectedCaptureSources.set(event.sender.id, sourceId)
+    return result
+  })
+  ipcMain.handle('recording:append', (event, bytes) => recordingStore.append(event.sender.id, bytes))
+  ipcMain.handle('recording:finish', async event => { selectedCaptureSources.delete(event.sender.id); return recordingStore.finish(event.sender.id) })
+  ipcMain.handle('recording:abort', async event => { selectedCaptureSources.delete(event.sender.id); await recordingStore.abort(event.sender.id) })
+  ipcMain.handle('recording:reveal', event => { const file = recordingStore.savedPath(event.sender.id); if (!file) throw new Error('没有已保存的录屏'); shell.showItemInFolder(file) })
   ipcMain.handle('ip:local', () => localAddresses())
   ipcMain.handle('ip:lookup', (_event, ip) => lookupIp(ip))
   ipcMain.handle('http:replay', (_event, request) => replayRequest(request))
