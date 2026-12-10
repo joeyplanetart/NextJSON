@@ -1,6 +1,6 @@
 {
   "name": "nextjson",
-  "version": "1.15.1",
+  "version": "1.16.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -32,6 +32,7 @@
     "curlconverter": "^4.12.0",
     "diff": "^9.0.0",
     "fast-xml-parser": "^5.12.1",
+    "jsonpathly": "^4.0.0",
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
