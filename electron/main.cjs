@@ -218,7 +218,7 @@ app.whenReady().then(() => {
       x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
       frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false,
       fullscreenable: false, hasShadow: false, backgroundColor: '#00000000', show: false,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+      webPreferences: { preload: path.join(__dirname, 'recordingOutlinePreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
     })
     outline.setAlwaysOnTop(true, 'screen-saver')
     outline.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
@@ -240,6 +240,7 @@ app.whenReady().then(() => {
       ])
       if (outlineVersions.get(owner) !== version || outline.isDestroyed() || controls.isDestroyed()) return false
       controls.webContents.send('recording:control:state', recordingControlStates.get(owner) || { mode: 'idle', seconds: 0 })
+      outline.webContents.send('recording:outline:state', recordingControlStates.get(owner)?.mode || 'idle')
       outline.showInactive()
       controls.showInactive()
       return true
@@ -254,6 +255,8 @@ app.whenReady().then(() => {
     recordingControlStates.set(event.sender.id, state)
     const controls = recordingOutlines.get(event.sender.id)?.controls
     if (controls && !controls.isDestroyed() && !controls.webContents.isLoading()) controls.webContents.send('recording:control:state', state)
+    const outline = recordingOutlines.get(event.sender.id)?.window
+    if (outline && !outline.isDestroyed() && !outline.webContents.isLoading()) outline.webContents.send('recording:outline:state', state.mode)
   })
   ipcMain.on('recording:control:action', (event, action) => {
     const entry = [...recordingOutlines.entries()].find(([, value]) => value.controls?.webContents === event.sender)

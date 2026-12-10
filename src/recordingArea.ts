@@ -10,13 +10,80 @@ export function cropPixels(area: Area, width: number, height: number) {
   return { x, y, width: sourceWidth, height: sourceHeight, outputWidth: Math.max(2, Math.floor(sourceWidth / 2) * 2), outputHeight: Math.max(2, Math.floor(sourceHeight / 2) * 2) }
 }
 
+// The desktop capture can add padding around a display on macOS. Find the
+// distinctive long outline edge in the actual video frame before cropping.
+export function cropInsideOutline(pixels: Uint8ClampedArray, frameWidth: number, frameHeight: number, expected: ReturnType<typeof cropPixels>) {
+  const minimumRun = Math.max(40, Math.floor(expected.width * .35))
+  const lines: { y: number; left: number; right: number; length: number }[] = []
+  for (let y = 0; y < frameHeight; y++) {
+    let start = -1
+    let best = { left: 0, right: 0, length: 0 }
+    for (let x = 0; x <= frameWidth; x++) {
+      const index = (y * frameWidth + x) * 4
+      const red = x < frameWidth && pixels[index] >= 220 && pixels[index + 1] >= 65 && pixels[index + 1] <= 145 && pixels[index + 2] >= 70 && pixels[index + 2] <= 165 && pixels[index] - pixels[index + 1] >= 100
+      if (red && start < 0) start = x
+      if (!red && start >= 0) {
+        if (x - start > best.length) best = { left: start, right: x, length: x - start }
+        start = -1
+      }
+    }
+    if (best.length >= minimumRun) lines.push({ y, ...best })
+  }
+  const top = lines.filter(line => Math.abs(line.y - expected.y) <= Math.max(160, frameHeight * .12))
+    .sort((a, b) => Math.abs(a.y - expected.y) - Math.abs(b.y - expected.y) || b.length - a.length)[0]
+  if (!top) return null
+  const verticalSamples = 24
+  let verticalHits = 0
+  for (let sample = 1; sample <= verticalSamples; sample++) {
+    const y = Math.min(frameHeight - 1, top.y + Math.round(expected.height * sample / (verticalSamples + 1)))
+    for (let x = Math.max(0, top.left - 4); x <= Math.min(frameWidth - 1, top.left + 4); x++) {
+      const index = (y * frameWidth + x) * 4
+      if (pixels[index] >= 220 && pixels[index + 1] >= 65 && pixels[index + 1] <= 145 && pixels[index + 2] >= 70 && pixels[index + 2] <= 165) { verticalHits++; break }
+    }
+  }
+  if (verticalHits < verticalSamples / 3) return null
+  const bottom = lines.filter(line => line.y > top.y + expected.height * .5 && Math.abs(line.left - top.left) < 12 && Math.abs(line.right - top.right) < 12)
+    .sort((a, b) => Math.abs(a.y - (top.y + expected.height)) - Math.abs(b.y - (top.y + expected.height)))[0]
+  const inset = 6
+  const x = top.left + inset
+  const y = top.y + inset
+  const width = top.right - top.left - inset * 2
+  const height = Math.min(frameHeight - y, (bottom?.y ?? (top.y + expected.height)) - top.y - inset * 2)
+  if (width < 16 || height < 16) return null
+  return { x, y, width, height, outputWidth: Math.max(2, Math.floor(width / 2) * 2), outputHeight: Math.max(2, Math.floor(height / 2) * 2) }
+}
+
 export async function croppedStream(displayStream: MediaStream, area: Area) {
   const video = document.createElement('video')
   video.srcObject = displayStream
   video.muted = true
   video.playsInline = true
   await video.play()
-  const rect = cropPixels(area, video.videoWidth, video.videoHeight)
+  const expected = cropPixels(area, video.videoWidth, video.videoHeight)
+  const probe = document.createElement('canvas')
+  probe.width = video.videoWidth
+  probe.height = video.videoHeight
+  const probeContext = probe.getContext('2d', { willReadFrequently: true })
+  let rect = expected
+  if (probeContext) {
+    try {
+      const locate = () => {
+        probeContext.drawImage(video, 0, 0)
+        return cropInsideOutline(probeContext.getImageData(0, 0, probe.width, probe.height).data, probe.width, probe.height, expected)
+      }
+      let detected = locate()
+      if (!detected) {
+        await new Promise<void>(resolve => {
+          const timeout = window.setTimeout(resolve, 120)
+          video.requestVideoFrameCallback(() => { window.clearTimeout(timeout); resolve() })
+        })
+        detected = locate()
+      }
+      rect = detected || expected
+    } catch {
+      rect = expected
+    }
+  }
   const canvas = document.createElement('canvas')
   canvas.width = rect.outputWidth
   canvas.height = rect.outputHeight

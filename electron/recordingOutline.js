@@ -2,6 +2,7 @@ const query = new URLSearchParams(location.search)
 const area = Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [key, Number(query.get(key))]))
 const boundary = document.getElementById('boundary')
 const label = document.getElementById('label')
+window.recordingOutline.onState(mode => { label.style.visibility = mode === 'idle' ? 'visible' : 'hidden' })
 
 if (['x', 'y', 'width', 'height'].every(key => Number.isFinite(area[key]))) {
   const x = area.x * innerWidth
