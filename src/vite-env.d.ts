@@ -6,6 +6,8 @@ interface Window {
     saveFile: (content: string, name?: string, format?: 'json' | 'yaml' | 'xml') => Promise<boolean>
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
+    localIpAddresses: () => Promise<import('./ipInfo').LocalAddress[]>
+    lookupIp: (ip?: string) => Promise<import('./ipInfo').IpLookupResult>
     replayRequest: (request: import('./httpTools').ReplayRequest) => Promise<import('./httpTools').ReplayResponse>
     repeatRequests: (options: import('./repeatRequest').RepeatOptions) => Promise<import('./repeatRequest').RepeatReport>
     cancelRepeatRequests: () => Promise<boolean>

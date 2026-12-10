@@ -9,6 +9,7 @@ const { saveUniqueImage } = require('./transferFiles.cjs')
 const { jpegOrientation, stripPngExif, transforms } = require('./imageOrientation.cjs')
 const { replayRequest } = require('./replayRequest.cjs')
 const { repeatRequests } = require('./repeatRequest.cjs')
+const { localAddresses, lookupIp } = require('./ipLookup.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
@@ -107,6 +108,8 @@ app.whenReady().then(() => {
     return true
   })
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text))
+  ipcMain.handle('ip:local', () => localAddresses())
+  ipcMain.handle('ip:lookup', (_event, ip) => lookupIp(ip))
   ipcMain.handle('http:replay', (_event, request) => replayRequest(request))
   ipcMain.handle('http:repeat', async (event, options) => {
     const sender = event.sender

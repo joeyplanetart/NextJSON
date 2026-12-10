@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('nextjson', {
   saveFile: (content, name, format) => ipcRenderer.invoke('file:save', { content, name, format }),
   saveImage: (bytes, name, format) => ipcRenderer.invoke('image:save', { bytes, name, format }),
   copy: text => ipcRenderer.send('clipboard:write', text),
+  localIpAddresses: () => ipcRenderer.invoke('ip:local'),
+  lookupIp: ip => ipcRenderer.invoke('ip:lookup', ip),
   replayRequest: request => ipcRenderer.invoke('http:replay', request),
   repeatRequests: options => ipcRenderer.invoke('http:repeat', options),
   cancelRepeatRequests: () => ipcRenderer.invoke('http:repeat:cancel'),
