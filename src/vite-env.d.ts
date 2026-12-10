@@ -9,7 +9,7 @@ interface Window {
     recordingSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
     recordingShortcutStatus: () => Promise<boolean>
     onRecordingShortcut: (callback: () => void) => () => void
-    selectRecordingArea: (sourceId: string) => Promise<RecordingArea | null>
+    selectRecordingArea: (sourceId: string) => Promise<{ sourceId: string; rect: RecordingArea } | null>
     openScreenPermission: () => Promise<void>
     requestMicrophoneAccess: () => Promise<boolean>
     beginRecording: (sourceId: string) => Promise<{ name: string; maxDurationMs: number; maxBytes: number }>

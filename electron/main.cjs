@@ -11,6 +11,7 @@ const { replayRequest } = require('./replayRequest.cjs')
 const { repeatRequests } = require('./repeatRequest.cjs')
 const { localAddresses, lookupIp } = require('./ipLookup.cjs')
 const { createRecordingStore } = require('./recordingStore.cjs')
+const { matchDisplaySources } = require('./recordingDisplays.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
@@ -21,6 +22,14 @@ const selectedCaptureSources = new Map()
 let areaPicker = null
 let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
+
+function closeAreaPicker(result = null) {
+  const picker = areaPicker
+  if (!picker) return
+  areaPicker = null
+  for (const window of picker.windows) if (!window.isDestroyed()) window.close()
+  picker.resolve(result)
+}
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
 }, async (bytes, name) => {
@@ -85,7 +94,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) areaPicker.window.close(); void transfer.stop() })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -102,7 +111,7 @@ app.whenReady().then(() => {
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
-    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && item !== areaPicker?.window)
+    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item))
     if (!win) return
     if (win.isMinimized()) win.restore()
     if (!win.isVisible()) win.show()
@@ -144,35 +153,36 @@ app.whenReady().then(() => {
     const source = sources.find(item => item.id === sourceId)
     if (!source) throw new Error('屏幕已断开，请刷新列表')
     const displays = screen.getAllDisplays()
-    const display = displays.find(item => String(item.id) === source.display_id) || (displays.length === 1 ? displays[0] : null)
-    if (!display) throw new Error('无法确定目标屏幕，请刷新列表')
-    const overlay = new BrowserWindow({
-      x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height,
-      frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false,
-      hasShadow: false, backgroundColor: '#00000000', show: false,
-      webPreferences: { preload: path.join(__dirname, 'areaPreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
-    })
-    overlay.setAlwaysOnTop(true, 'screen-saver')
-    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-    const result = new Promise(resolve => {
-      areaPicker = { owner: event.sender.id, window: overlay, resolve }
-      overlay.on('closed', () => {
-        if (areaPicker?.window === overlay) { areaPicker = null; resolve(null) }
+    const matched = matchDisplaySources(displays, sources)
+    if (matched.length !== displays.length || !matched.some(item => item.source.id === sourceId)) throw new Error('无法对应所有屏幕与显示器，请刷新列表或重新连接显示器')
+    const windows = matched.map(({ display }) => {
+      const overlay = new BrowserWindow({
+        x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height,
+        frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false,
+        hasShadow: false, backgroundColor: '#00000000', show: false,
+        webPreferences: { preload: path.join(__dirname, 'areaPreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
       })
+      overlay.setAlwaysOnTop(true, 'screen-saver')
+      overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+      return overlay
     })
+    const sourceByContents = new Map(windows.map((window, index) => [window.webContents.id, matched[index].source.id]))
+    const result = new Promise(resolve => { areaPicker = { owner: event.sender.id, windows, sourceByContents, resolve } })
+    windows.forEach(window => window.on('closed', () => { if (areaPicker?.windows.includes(window)) closeAreaPicker() }))
     try {
-      await overlay.loadFile(path.join(__dirname, 'areaOverlay.html'))
-      overlay.show(); overlay.focus()
+      await Promise.all(windows.map(window => window.loadFile(path.join(__dirname, 'areaOverlay.html'))))
+      for (const window of windows) window.showInactive()
+      const activeWindow = windows.find((window, index) => matched[index].source.id === sourceId)
+      activeWindow?.focus()
       return await result
-    } catch (error) { overlay.close(); throw error }
+    } catch (error) { closeAreaPicker(); throw error }
   })
   ipcMain.on('recording:area:complete', (event, region) => {
-    if (!areaPicker || event.sender !== areaPicker.window.webContents) return
-    const picker = areaPicker
+    if (!areaPicker) return
+    const sourceId = areaPicker.sourceByContents.get(event.sender.id)
+    if (!sourceId) return
     const valid = region && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(region[key])) && region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 && region.x + region.width <= 1.001 && region.y + region.height <= 1.001
-    areaPicker = null
-    picker.window.close()
-    picker.resolve(valid ? region : null)
+    closeAreaPicker(valid ? { sourceId, rect: region } : null)
   })
   ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
   ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))
