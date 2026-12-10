@@ -9,6 +9,8 @@ test('encodes and decodes Unicode and reserved characters in parameter values', 
 })
 
 test('preserves URL separators in complete URL mode', () => {
+  expect(convertUrlText(':/?#&=', 'encode', 'url')).toBe(':/?#&=')
+  expect(convertUrlText(':/?#&=', 'encode', 'component')).toBe('%3A%2F%3F%23%26%3D')
   const input = 'https://example.com/搜索?q=红 茶&n=1#结果'
   const encoded = convertUrlText(input, 'encode', 'url')
   expect(encoded).toContain('https://example.com/')
