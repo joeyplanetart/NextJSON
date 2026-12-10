@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, nativeImage, safeStorage, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, session, shell, systemPreferences } = require('electron')
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -18,6 +18,9 @@ const variablesFile = () => path.join(app.getPath('userData'), 'http-variables.b
 const repeatControllers = new Map()
 const recordingStore = createRecordingStore(() => app.getPath('downloads'))
 const selectedCaptureSources = new Map()
+let areaPicker = null
+let recordingShortcutRegistered = false
+const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
 }, async (bytes, name) => {
@@ -61,6 +64,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false,
     },
   })
   const webContentsId = win.webContents.id
@@ -81,7 +85,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId); void transfer.stop() })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) areaPicker.window.close(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -97,6 +101,15 @@ app.whenReady().then(() => {
     { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
+  recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
+    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && item !== areaPicker?.window)
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    if (!win.isVisible()) win.show()
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('recording:shortcut'))
+    else win.webContents.send('recording:shortcut')
+  })
+  app.on('will-quit', () => globalShortcut.unregister(RECORDING_SHORTCUT))
   ipcMain.handle('file:open', async () => {
     const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: '数据文件', extensions: ['json', 'yaml', 'yml', 'xml', 'txt'] }, { name: '所有文件', extensions: ['*'] }] })
     if (result.canceled || !result.filePaths[0]) return null
@@ -121,7 +134,45 @@ app.whenReady().then(() => {
   ipcMain.on('clipboard:write', (_event, text) => clipboard.writeText(text))
   ipcMain.handle('recording:sources', async () => {
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } })
-    return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', thumbnail: source.thumbnail.toDataURL() })) }
+    return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', displayId: source.display_id || '', thumbnail: source.thumbnail.toDataURL() })) }
+  })
+  ipcMain.handle('recording:shortcut-status', () => recordingShortcutRegistered)
+  ipcMain.handle('recording:select-area', async (event, sourceId) => {
+    if (areaPicker) throw new Error('已有区域框选正在进行')
+    if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:')) throw new Error('请先选择整块屏幕')
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+    const source = sources.find(item => item.id === sourceId)
+    if (!source) throw new Error('屏幕已断开，请刷新列表')
+    const displays = screen.getAllDisplays()
+    const display = displays.find(item => String(item.id) === source.display_id) || (displays.length === 1 ? displays[0] : null)
+    if (!display) throw new Error('无法确定目标屏幕，请刷新列表')
+    const overlay = new BrowserWindow({
+      x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height,
+      frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, fullscreenable: false,
+      hasShadow: false, backgroundColor: '#00000000', show: false,
+      webPreferences: { preload: path.join(__dirname, 'areaPreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    })
+    overlay.setAlwaysOnTop(true, 'screen-saver')
+    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    const result = new Promise(resolve => {
+      areaPicker = { owner: event.sender.id, window: overlay, resolve }
+      overlay.on('closed', () => {
+        if (areaPicker?.window === overlay) { areaPicker = null; resolve(null) }
+      })
+    })
+    try {
+      await overlay.loadFile(path.join(__dirname, 'areaOverlay.html'))
+      overlay.show(); overlay.focus()
+      return await result
+    } catch (error) { overlay.close(); throw error }
+  })
+  ipcMain.on('recording:area:complete', (event, region) => {
+    if (!areaPicker || event.sender !== areaPicker.window.webContents) return
+    const picker = areaPicker
+    const valid = region && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(region[key])) && region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 && region.x + region.width <= 1.001 && region.y + region.height <= 1.001
+    areaPicker = null
+    picker.window.close()
+    picker.resolve(valid ? region : null)
   })
   ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
   ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))

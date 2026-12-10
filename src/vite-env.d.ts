@@ -7,6 +7,9 @@ interface Window {
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
     recordingSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
+    recordingShortcutStatus: () => Promise<boolean>
+    onRecordingShortcut: (callback: () => void) => () => void
+    selectRecordingArea: (sourceId: string) => Promise<RecordingArea | null>
     openScreenPermission: () => Promise<void>
     requestMicrophoneAccess: () => Promise<boolean>
     beginRecording: (sourceId: string) => Promise<{ name: string; maxDurationMs: number; maxBytes: number }>
@@ -38,5 +41,6 @@ interface Window {
 
 interface TransferFile { id: string; name: string; type: string; size: number; direction: 'incoming' | 'outgoing'; createdAt: number }
 interface TransferState { active: boolean; port: number; token: string; addresses: string[]; files: TransferFile[] }
-interface RecordingSource { id: string; name: string; kind: 'screen' | 'window'; thumbnail: string }
+interface RecordingSource { id: string; name: string; kind: 'screen' | 'window'; displayId: string; thumbnail: string }
 interface RecordingSaved { name: string; path: string; bytes: number }
+interface RecordingArea { x: number; y: number; width: number; height: number }

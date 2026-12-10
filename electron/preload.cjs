@@ -6,6 +6,13 @@ contextBridge.exposeInMainWorld('nextjson', {
   saveImage: (bytes, name, format) => ipcRenderer.invoke('image:save', { bytes, name, format }),
   copy: text => ipcRenderer.send('clipboard:write', text),
   recordingSources: () => ipcRenderer.invoke('recording:sources'),
+  recordingShortcutStatus: () => ipcRenderer.invoke('recording:shortcut-status'),
+  onRecordingShortcut: callback => {
+    const listener = () => callback()
+    ipcRenderer.on('recording:shortcut', listener)
+    return () => ipcRenderer.removeListener('recording:shortcut', listener)
+  },
+  selectRecordingArea: sourceId => ipcRenderer.invoke('recording:select-area', sourceId),
   openScreenPermission: () => ipcRenderer.invoke('recording:open-permission'),
   requestMicrophoneAccess: () => ipcRenderer.invoke('recording:microphone-access'),
   beginRecording: sourceId => ipcRenderer.invoke('recording:begin', sourceId),

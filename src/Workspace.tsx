@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Braces, CalendarClock, ChevronRight, Clock3, Code2, Dices, FileDiff as FileDiffIcon, FileJson2, Filter, Globe2, Image, Layers3, Link2, MapPin, Network, Pipette, QrCode, Regex, Smartphone, Video } from 'lucide-react'
 import DataTool from './App'
 import ImageConverter from './ImageConverter'
@@ -23,6 +23,12 @@ type Tool = 'data' | 'jsonpath' | 'image' | 'qrcode' | 'transfer' | 'screenrecor
 export default function Workspace() {
   const [activeTool, setActiveTool] = useState<Tool>('data')
   const [curlSeed, setCurlSeed] = useState<{ text: string; id: number } | null>(null)
+  const [recordingShortcut, setRecordingShortcut] = useState(0)
+
+  useEffect(() => window.nextjson?.onRecordingShortcut(() => {
+    setActiveTool('screenrecord')
+    setRecordingShortcut(current => current + 1)
+  }), [])
 
   return <div className="app">
     <aside className="sidebar">
@@ -45,7 +51,7 @@ export default function Workspace() {
       <div className="tool-surface" hidden={activeTool !== 'color'}><ColorPickerTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'qrcode'}><QrCodeTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'transfer'}><MobileTransferTool /></div>
-      <div className="tool-surface" hidden={activeTool !== 'screenrecord'}><ScreenRecorderTool active={activeTool === 'screenrecord'} /></div>
+      <div className="tool-surface" hidden={activeTool !== 'screenrecord'}><ScreenRecorderTool active={activeTool === 'screenrecord'} shortcutSignal={recordingShortcut} /></div>
       <div className="tool-surface" hidden={activeTool !== 'timestamp'}><TimestampTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'cron'}><CronTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'uuid'}><TestDataTool kind="uuid" /></div>
