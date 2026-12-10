@@ -18,6 +18,7 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
   const [selected, setSelected] = useState('')
   const [microphone, setMicrophone] = useState(false)
   const [area, setArea] = useState<{ sourceId: string; rect: RecordingArea } | null>(null)
+  const [boundaryWanted, setBoundaryWanted] = useState(false)
   const [selectingArea, setSelectingArea] = useState(false)
   const [shortcutReady, setShortcutReady] = useState(true)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -49,6 +50,13 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
 
   useEffect(() => { if (active && phase === 'idle') void refresh() }, [active, refresh])
   useEffect(() => { void window.nextjson?.recordingShortcutStatus().then(setShortcutReady).catch(() => setShortcutReady(false)) }, [])
+  useEffect(() => {
+    const bridge = window.nextjson
+    if (!bridge) return
+    if (area && boundaryWanted && (active || phase === 'starting' || phase === 'recording' || phase === 'paused')) {
+      void bridge.showRecordingOutline(area.sourceId, area.rect).catch(cause => { setBoundaryWanted(false); setError(`无法显示录制范围：${errorText(cause)}`) })
+    } else void bridge.hideRecordingOutline().catch(() => {})
+  }, [area, boundaryWanted, active, phase])
 
   useEffect(() => {
     if (phase !== 'recording' && phase !== 'paused') return
@@ -72,6 +80,7 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
     if (!bridge || phase !== 'idle' || starting.current || selectingArea) return
     starting.current = true
     setPhase('starting'); setError(''); setSaved(null); setElapsed(0); recorderError.current = ''
+    if (area) setBoundaryWanted(true)
     let begun = false
     try {
       let sourceId = requestedSource
@@ -122,6 +131,7 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
         if (mediaRecorder.state !== 'inactive') mediaRecorder.stop()
       }
       mediaRecorder.onstop = async () => {
+        setBoundaryWanted(false)
         setPhase('saving')
         try {
           await pending.current
@@ -157,6 +167,7 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
       if (selection) {
         setSelected(selection.sourceId)
         setArea(selection)
+        setBoundaryWanted(true)
         if (!list.sources.some(item => item.id === selection.sourceId)) void refresh()
       }
     } catch (cause) { setError(`无法框选区域：${errorText(cause)}`) }
@@ -184,13 +195,13 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
       <section className="record-card">
         <div className="record-card-title"><Monitor size={17} /><strong>选择录制内容</strong><button onClick={() => void refresh()} disabled={loading || phase !== 'idle'}><RefreshCw size={14} />刷新列表</button></div>
         {list.permission !== 'granted' && <div className="record-permission">需要在 macOS“屏幕录制”权限中允许 NextJSON。授权后可能需要重启 App。<button onClick={() => void window.nextjson?.openScreenPermission()}>打开系统设置</button></div>}
-        {list.sources.length ? <div className="record-sources">{list.sources.map(source => <button key={source.id} className={`record-source ${selected === source.id ? 'selected' : ''}`} onClick={() => { setSelected(source.id); setArea(null) }} disabled={phase !== 'idle' || selectingArea}><div className="record-thumb">{source.thumbnail ? <img src={source.thumbnail} alt="" /> : source.kind === 'screen' ? <Monitor size={30} /> : <AppWindow size={30} />}</div><span>{source.kind === 'screen' ? <Monitor size={14} /> : <AppWindow size={14} />}{source.name}</span>{selected === source.id && <Check className="record-source-check" size={16} />}</button>)}</div> : <div className="record-empty">{loading ? '正在获取屏幕与窗口…' : '未找到可录制的屏幕或窗口，请检查屏幕录制权限。'}</div>}
-        {list.sources.find(item => item.id === selected)?.kind === 'screen' && <div className="record-area"><div><strong>{area?.sourceId === selected ? '已选择屏幕区域' : '录制整块屏幕'}</strong><small>{area?.sourceId === selected ? `区域位置：${Math.round(area.rect.x * 100)}%, ${Math.round(area.rect.y * 100)}% · 大小：${Math.round(area.rect.width * 100)}% × ${Math.round(area.rect.height * 100)}%` : '可移到任一显示器框选，录制来源会自动切换到该屏幕'}</small></div>{area?.sourceId === selected && <button onClick={() => setArea(null)} disabled={phase !== 'idle'}>恢复整屏</button>}<button onClick={() => void chooseArea()} disabled={phase !== 'idle' || selectingArea}>{selectingArea ? '正在框选…' : '框选录制区域'}</button></div>}
+        {list.sources.length ? <div className="record-sources">{list.sources.map(source => <button key={source.id} className={`record-source ${selected === source.id ? 'selected' : ''}`} onClick={() => { setSelected(source.id); setArea(null); setBoundaryWanted(false) }} disabled={phase !== 'idle' || selectingArea}><div className="record-thumb">{source.thumbnail ? <img src={source.thumbnail} alt="" /> : source.kind === 'screen' ? <Monitor size={30} /> : <AppWindow size={30} />}</div><span>{source.kind === 'screen' ? <Monitor size={14} /> : <AppWindow size={14} />}{source.name}</span>{selected === source.id && <Check className="record-source-check" size={16} />}</button>)}</div> : <div className="record-empty">{loading ? '正在获取屏幕与窗口…' : '未找到可录制的屏幕或窗口，请检查屏幕录制权限。'}</div>}
+        {list.sources.find(item => item.id === selected)?.kind === 'screen' && <div className="record-area"><div><strong>{area?.sourceId === selected ? '已选择屏幕区域' : '录制整块屏幕'}</strong><small>{area?.sourceId === selected ? `区域位置：${Math.round(area.rect.x * 100)}%, ${Math.round(area.rect.y * 100)}% · 大小：${Math.round(area.rect.width * 100)}% × ${Math.round(area.rect.height * 100)}% · ${boundaryWanted ? '边框显示中' : '边框已隐藏'}` : '可移到任一显示器框选，录制来源会自动切换到该屏幕'}</small></div>{area?.sourceId === selected && <button onClick={() => setBoundaryWanted(value => !value)}>{boundaryWanted ? '隐藏边框' : '显示边框'}</button>}{area?.sourceId === selected && <button onClick={() => { setArea(null); setBoundaryWanted(false) }} disabled={phase !== 'idle'}>恢复整屏</button>}<button onClick={() => void chooseArea()} disabled={phase !== 'idle' || selectingArea}>{selectingArea ? '正在框选…' : '框选录制区域'}</button></div>}
       </section>
       <section className="record-card record-controls"><div className="record-status"><span className={`record-indicator ${phase}`}><Circle size={12} fill="currentColor" /></span><div><strong>{phase === 'recording' ? '正在录制' : phase === 'paused' ? '已暂停' : phase === 'starting' ? '正在启动' : phase === 'saving' ? '正在保存' : '准备录制'}</strong><small>最长 15 分钟 · 最大 500 MB · WebM</small></div><time>{clock(elapsed)}</time></div><div className="record-actions"><label className="record-microphone"><input type="checkbox" checked={microphone} disabled={phase !== 'idle'} onChange={event => setMicrophone(event.target.checked)} /><Mic size={16} />同时录入麦克风</label>{phase === 'idle' ? <button className="record-primary" onClick={() => void start()} disabled={!selected || selectingArea}><Circle size={14} fill="currentColor" />开始录制</button> : <><button onClick={togglePause} disabled={phase !== 'recording' && phase !== 'paused'}>{phase === 'paused' ? <Play size={16} /> : <Pause size={16} />}{phase === 'paused' ? '继续' : '暂停'}</button><button className="record-stop" onClick={stop} disabled={phase !== 'recording' && phase !== 'paused'}><Square size={15} fill="currentColor" />结束并保存</button></>}</div></section>
       {error && <div className="record-error">{error}</div>}
       {saved && <section className="record-card record-saved"><Check size={19} /><div><strong>录制完成，已保存到下载文件夹</strong><small>{saved.name} · {(saved.bytes / 1024 / 1024).toFixed(1)} MB</small></div><button onClick={() => void window.nextjson?.revealRecording()}><FolderOpen size={16} />在 Finder 中显示</button></section>}
-      <p className="record-footnote">{shortcutReady ? '全局快捷键 ⌘⇧9：开始录制；录制中再次按下可结束并保存。' : '全局快捷键 ⌘⇧9 已被其他应用占用，请使用界面按钮。'}窗口录制只包含选中的窗口；目前不录制系统声音。录制内容仅在本机处理。</p>
+      <p className="record-footnote">{shortcutReady ? '全局快捷键 ⌘⇧9：开始录制；录制中再次按下可结束并保存。' : '全局快捷键 ⌘⇧9 已被其他应用占用，请使用界面按钮。'}范围边框不会阻挡鼠标操作，结束录制后自动隐藏。窗口录制只包含选中的窗口；目前不录制系统声音。录制内容仅在本机处理。</p>
     </>}
   </main>
 }

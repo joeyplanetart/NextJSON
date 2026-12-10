@@ -19,6 +19,8 @@ const variablesFile = () => path.join(app.getPath('userData'), 'http-variables.b
 const repeatControllers = new Map()
 const recordingStore = createRecordingStore(() => app.getPath('downloads'))
 const selectedCaptureSources = new Map()
+const recordingOutlines = new Map()
+const outlineVersions = new Map()
 let areaPicker = null
 let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
@@ -29,6 +31,17 @@ function closeAreaPicker(result = null) {
   areaPicker = null
   for (const window of picker.windows) if (!window.isDestroyed()) window.close()
   picker.resolve(result)
+}
+
+function hideRecordingOutline(owner) {
+  outlineVersions.set(owner, (outlineVersions.get(owner) || 0) + 1)
+  const current = recordingOutlines.get(owner)
+  recordingOutlines.delete(owner)
+  if (current && !current.window.isDestroyed()) current.window.close()
+}
+
+function validRecordingArea(area) {
+  return area && ['x', 'y', 'width', 'height'].every(key => typeof area[key] === 'number' && Number.isFinite(area[key])) && area.x >= 0 && area.y >= 0 && area.width > 0 && area.height > 0 && area.x + area.width <= 1.001 && area.y + area.height <= 1.001
 }
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
@@ -93,8 +106,8 @@ function createWindow() {
       win.webContents.send('app:open-shortcut')
     }
   })
-  win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -111,7 +124,7 @@ app.whenReady().then(() => {
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
-    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item))
+    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item))
     if (!win) return
     if (win.isMinimized()) win.restore()
     if (!win.isVisible()) win.show()
@@ -181,9 +194,44 @@ app.whenReady().then(() => {
     if (!areaPicker) return
     const sourceId = areaPicker.sourceByContents.get(event.sender.id)
     if (!sourceId) return
-    const valid = region && ['x', 'y', 'width', 'height'].every(key => Number.isFinite(region[key])) && region.x >= 0 && region.y >= 0 && region.width > 0 && region.height > 0 && region.x + region.width <= 1.001 && region.y + region.height <= 1.001
-    closeAreaPicker(valid ? { sourceId, rect: region } : null)
+    closeAreaPicker(validRecordingArea(region) ? { sourceId, rect: region } : null)
   })
+  ipcMain.handle('recording:outline:show', async (event, sourceId, area) => {
+    const owner = event.sender.id
+    if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:') || !validRecordingArea(area)) throw new Error('录制区域无效')
+    const activeSource = selectedCaptureSources.get(owner)
+    if (activeSource && activeSource !== sourceId) throw new Error('录制来源与区域不一致')
+    const key = `${sourceId}:${area.x}:${area.y}:${area.width}:${area.height}`
+    const existing = recordingOutlines.get(owner)
+    if (existing?.key === key && !existing.window.isDestroyed()) return true
+    hideRecordingOutline(owner)
+    const version = outlineVersions.get(owner)
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+    if (outlineVersions.get(owner) !== version) return false
+    const match = matchDisplaySources(screen.getAllDisplays(), sources).find(item => item.source.id === sourceId)
+    if (!match) throw new Error('无法定位录制屏幕，请重新框选')
+    const bounds = match.display.bounds
+    const outline = new BrowserWindow({
+      x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+      frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false,
+      fullscreenable: false, hasShadow: false, backgroundColor: '#00000000', show: false,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    })
+    outline.setAlwaysOnTop(true, 'screen-saver')
+    outline.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    outline.setIgnoreMouseEvents(true, { forward: true })
+    recordingOutlines.set(owner, { window: outline, key })
+    try {
+      await outline.loadFile(path.join(__dirname, 'recordingOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) })
+      if (outlineVersions.get(owner) !== version || outline.isDestroyed()) return false
+      outline.showInactive()
+      return true
+    } catch (error) {
+      if (recordingOutlines.get(owner)?.window === outline) hideRecordingOutline(owner)
+      throw error
+    }
+  })
+  ipcMain.handle('recording:outline:hide', event => { hideRecordingOutline(event.sender.id); return true })
   ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
   ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))
   ipcMain.handle('recording:begin', async (event, sourceId) => {
@@ -195,8 +243,8 @@ app.whenReady().then(() => {
     return result
   })
   ipcMain.handle('recording:append', (event, bytes) => recordingStore.append(event.sender.id, bytes))
-  ipcMain.handle('recording:finish', async event => { selectedCaptureSources.delete(event.sender.id); return recordingStore.finish(event.sender.id) })
-  ipcMain.handle('recording:abort', async event => { selectedCaptureSources.delete(event.sender.id); await recordingStore.abort(event.sender.id) })
+  ipcMain.handle('recording:finish', async event => { selectedCaptureSources.delete(event.sender.id); hideRecordingOutline(event.sender.id); return recordingStore.finish(event.sender.id) })
+  ipcMain.handle('recording:abort', async event => { selectedCaptureSources.delete(event.sender.id); hideRecordingOutline(event.sender.id); await recordingStore.abort(event.sender.id) })
   ipcMain.handle('recording:reveal', event => { const file = recordingStore.savedPath(event.sender.id); if (!file) throw new Error('没有已保存的录屏'); shell.showItemInFolder(file) })
   ipcMain.handle('ip:local', () => localAddresses())
   ipcMain.handle('ip:lookup', (_event, ip) => lookupIp(ip))

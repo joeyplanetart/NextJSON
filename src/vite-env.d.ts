@@ -10,6 +10,8 @@ interface Window {
     recordingShortcutStatus: () => Promise<boolean>
     onRecordingShortcut: (callback: () => void) => () => void
     selectRecordingArea: (sourceId: string) => Promise<{ sourceId: string; rect: RecordingArea } | null>
+    showRecordingOutline: (sourceId: string, area: RecordingArea) => Promise<boolean>
+    hideRecordingOutline: () => Promise<boolean>
     openScreenPermission: () => Promise<void>
     requestMicrophoneAccess: () => Promise<boolean>
     beginRecording: (sourceId: string) => Promise<{ name: string; maxDurationMs: number; maxBytes: number }>
