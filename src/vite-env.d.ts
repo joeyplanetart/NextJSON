@@ -12,6 +12,8 @@ interface Window {
     selectRecordingArea: (sourceId: string) => Promise<{ sourceId: string; rect: RecordingArea } | null>
     showRecordingOutline: (sourceId: string, area: RecordingArea) => Promise<boolean>
     hideRecordingOutline: () => Promise<boolean>
+    updateRecordingControls: (mode: 'idle' | 'starting' | 'recording' | 'paused' | 'saving', seconds: number) => void
+    onRecordingControlAction: (callback: (action: 'start' | 'pause' | 'resume' | 'stop' | 'hide') => void) => () => void
     openScreenPermission: () => Promise<void>
     requestMicrophoneAccess: () => Promise<boolean>
     beginRecording: (sourceId: string) => Promise<{ name: string; maxDurationMs: number; maxBytes: number }>

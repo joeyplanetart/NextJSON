@@ -12,6 +12,7 @@ const { repeatRequests } = require('./repeatRequest.cjs')
 const { localAddresses, lookupIp } = require('./ipLookup.cjs')
 const { createRecordingStore } = require('./recordingStore.cjs')
 const { matchDisplaySources } = require('./recordingDisplays.cjs')
+const { controlBounds } = require('./recordingControls.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
@@ -21,6 +22,7 @@ const recordingStore = createRecordingStore(() => app.getPath('downloads'))
 const selectedCaptureSources = new Map()
 const recordingOutlines = new Map()
 const outlineVersions = new Map()
+const recordingControlStates = new Map()
 let areaPicker = null
 let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
@@ -38,6 +40,7 @@ function hideRecordingOutline(owner) {
   const current = recordingOutlines.get(owner)
   recordingOutlines.delete(owner)
   if (current && !current.window.isDestroyed()) current.window.close()
+  if (current?.controls && !current.controls.isDestroyed()) current.controls.close()
 }
 
 function validRecordingArea(area) {
@@ -107,7 +110,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -124,7 +127,7 @@ app.whenReady().then(() => {
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
-    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item))
+    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item))
     if (!win) return
     if (win.isMinimized()) win.restore()
     if (!win.isVisible()) win.show()
@@ -220,11 +223,25 @@ app.whenReady().then(() => {
     outline.setAlwaysOnTop(true, 'screen-saver')
     outline.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     outline.setIgnoreMouseEvents(true, { forward: true })
-    recordingOutlines.set(owner, { window: outline, key })
+    const controls = new BrowserWindow({
+      ...controlBounds(bounds, area), frame: false, transparent: true, alwaysOnTop: true,
+      skipTaskbar: true, fullscreenable: false, hasShadow: false, show: false,
+      backgroundColor: '#00000000',
+      webPreferences: { preload: path.join(__dirname, 'recordingControlsPreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    })
+    controls.setAlwaysOnTop(true, 'screen-saver')
+    controls.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    recordingOutlines.set(owner, { window: outline, controls, key })
+    controls.on('closed', () => { if (recordingOutlines.get(owner)?.controls === controls) hideRecordingOutline(owner) })
     try {
-      await outline.loadFile(path.join(__dirname, 'recordingOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) })
-      if (outlineVersions.get(owner) !== version || outline.isDestroyed()) return false
+      await Promise.all([
+        outline.loadFile(path.join(__dirname, 'recordingOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) }),
+        controls.loadFile(path.join(__dirname, 'recordingControls.html')),
+      ])
+      if (outlineVersions.get(owner) !== version || outline.isDestroyed() || controls.isDestroyed()) return false
+      controls.webContents.send('recording:control:state', recordingControlStates.get(owner) || { mode: 'idle', seconds: 0 })
       outline.showInactive()
+      controls.showInactive()
       return true
     } catch (error) {
       if (recordingOutlines.get(owner)?.window === outline) hideRecordingOutline(owner)
@@ -232,6 +249,21 @@ app.whenReady().then(() => {
     }
   })
   ipcMain.handle('recording:outline:hide', event => { hideRecordingOutline(event.sender.id); return true })
+  ipcMain.on('recording:control:state', (event, state) => {
+    if (!state || !['idle', 'starting', 'recording', 'paused', 'saving'].includes(state.mode) || !Number.isSafeInteger(state.seconds) || state.seconds < 0) return
+    recordingControlStates.set(event.sender.id, state)
+    const controls = recordingOutlines.get(event.sender.id)?.controls
+    if (controls && !controls.isDestroyed() && !controls.webContents.isLoading()) controls.webContents.send('recording:control:state', state)
+  })
+  ipcMain.on('recording:control:action', (event, action) => {
+    const entry = [...recordingOutlines.entries()].find(([, value]) => value.controls?.webContents === event.sender)
+    if (!entry) return
+    const [owner] = entry
+    const state = recordingControlStates.get(owner)?.mode || 'idle'
+    if (action === 'hide') { hideRecordingOutline(owner); BrowserWindow.getAllWindows().find(win => win.webContents.id === owner)?.webContents.send('recording:control:action', action); return }
+    if (!((action === 'start' && state === 'idle') || (action === 'pause' && state === 'recording') || (action === 'resume' && state === 'paused') || (action === 'stop' && (state === 'recording' || state === 'paused')))) return
+    BrowserWindow.getAllWindows().find(win => win.webContents.id === owner)?.webContents.send('recording:control:action', action)
+  })
   ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
   ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))
   ipcMain.handle('recording:begin', async (event, sourceId) => {

@@ -15,6 +15,12 @@ contextBridge.exposeInMainWorld('nextjson', {
   selectRecordingArea: sourceId => ipcRenderer.invoke('recording:select-area', sourceId),
   showRecordingOutline: (sourceId, area) => ipcRenderer.invoke('recording:outline:show', sourceId, area),
   hideRecordingOutline: () => ipcRenderer.invoke('recording:outline:hide'),
+  updateRecordingControls: (mode, seconds) => ipcRenderer.send('recording:control:state', { mode, seconds }),
+  onRecordingControlAction: callback => {
+    const listener = (_event, action) => callback(action)
+    ipcRenderer.on('recording:control:action', listener)
+    return () => ipcRenderer.removeListener('recording:control:action', listener)
+  },
   openScreenPermission: () => ipcRenderer.invoke('recording:open-permission'),
   requestMicrophoneAccess: () => ipcRenderer.invoke('recording:microphone-access'),
   beginRecording: sourceId => ipcRenderer.invoke('recording:begin', sourceId),

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;font:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#e9efff}
+    .bar{display:flex;align-items:center;gap:6px;width:100%;height:100%;padding:5px 6px;border:1px solid #7286b0;border-radius:11px;background:#151c2bf0;box-shadow:0 7px 18px #0008}
+    .status{display:flex;align-items:center;gap:5px;min-width:82px;padding:0 5px;font-size:12px;font-weight:700;white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:#ff6170}.paused .dot{background:#f1c46d}.idle .dot{background:#a0afca}
+    button{height:34px;padding:0 9px;border:1px solid #526586;border-radius:7px;background:#2b3955;color:#eef2ff;font-size:12px;font-weight:700;font-family:inherit;white-space:nowrap;cursor:pointer}button:hover{background:#3b5078}button:disabled{opacity:.5;cursor:default}
+    .primary{background:#697fe1;border-color:#91a4ff}.primary:hover{background:#7b8ff0}.stop{background:#a43845;border-color:#d46a74}.stop:hover{background:#bb4957}.hide{width:26px;padding:0;border-color:transparent;background:transparent;color:#9ba9c5;font-size:18px;line-height:1}.hide:hover{background:#39445e}
+  </style>
+</head>
+<body>
+  <div class="bar" id="bar"><span class="status idle" id="status"><span class="dot"></span><span id="time">00:00</span></span><button id="primary" class="primary">开始录制</button><button id="stop" class="stop" hidden>结束</button><button id="hide" class="hide" title="隐藏边框和操作条" aria-label="隐藏边框和操作条">×</button></div>
+  <script src="./recordingControls.js"></script>
+</body>
+</html>
