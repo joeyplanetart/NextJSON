@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('nextjson', {
     ipcRenderer.on('recording:shortcut', listener)
     return () => ipcRenderer.removeListener('recording:shortcut', listener)
   },
-  selectRecordingArea: sourceId => ipcRenderer.invoke('recording:select-area', sourceId),
+  selectRecordingArea: (sourceId, initialArea) => ipcRenderer.invoke('recording:select-area', sourceId, initialArea),
   showRecordingOutline: (sourceId, area) => ipcRenderer.invoke('recording:outline:show', sourceId, area),
   hideRecordingOutline: () => ipcRenderer.invoke('recording:outline:hide'),
   updateRecordingControls: (mode, seconds) => ipcRenderer.send('recording:control:state', { mode, seconds }),

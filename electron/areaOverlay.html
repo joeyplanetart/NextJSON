@@ -4,12 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <style>
-    *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden}body{background:#07111c99;color:#fff;cursor:crosshair;font-family:-apple-system,BlinkMacSystemFont,sans-serif;user-select:none}.hint{position:absolute;left:50%;top:25px;transform:translateX(-50%);padding:11px 17px;border:1px solid #8fa6c8;border-radius:9px;background:#142035ee;box-shadow:0 8px 30px #0009;font-size:13px;white-space:nowrap;pointer-events:none}.selection{position:absolute;display:none;border:2px solid #a3b6ff;background:#a3b6ff22;box-shadow:0 0 0 1px #17213b,0 0 20px #8ca5ff99;pointer-events:none}.size{position:absolute;left:0;bottom:-27px;padding:3px 7px;border-radius:5px;background:#142035;color:#fff;font:11px monospace;white-space:nowrap}
+    *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden}body{background:#07111c99;color:#fff;cursor:crosshair;font-family:-apple-system,BlinkMacSystemFont,sans-serif;user-select:none}
+    .hint{position:absolute;left:50%;top:25px;transform:translateX(-50%);padding:11px 17px;border:1px solid #8fa6c8;border-radius:9px;background:#142035ee;box-shadow:0 8px 30px #0009;font-size:13px;white-space:nowrap;pointer-events:none}
+    .selection{position:absolute;display:none;border:2px solid #a3b6ff;background:#a3b6ff22;box-shadow:0 0 0 1px #17213b,0 0 20px #8ca5ff99;cursor:move}.size{position:absolute;left:0;bottom:-27px;padding:3px 7px;border-radius:5px;background:#142035;color:#fff;font:11px monospace;white-space:nowrap;pointer-events:none}
+    .handle{position:absolute;width:12px;height:12px;border:2px solid #7089f2;border-radius:3px;background:#fff;box-shadow:0 1px 5px #0007}.handle[data-handle=nw]{left:-7px;top:-7px;cursor:nwse-resize}.handle[data-handle=n]{left:calc(50% - 6px);top:-7px;cursor:ns-resize}.handle[data-handle=ne]{right:-7px;top:-7px;cursor:nesw-resize}.handle[data-handle=e]{right:-7px;top:calc(50% - 6px);cursor:ew-resize}.handle[data-handle=se]{right:-7px;bottom:-7px;cursor:nwse-resize}.handle[data-handle=s]{left:calc(50% - 6px);bottom:-7px;cursor:ns-resize}.handle[data-handle=sw]{left:-7px;bottom:-7px;cursor:nesw-resize}.handle[data-handle=w]{left:-7px;top:calc(50% - 6px);cursor:ew-resize}
+    .toolbar{position:absolute;display:none;align-items:center;gap:8px;padding:5px;border:1px solid #8296bd;border-radius:8px;background:#15223aeF;box-shadow:0 6px 20px #0008;cursor:default}.toolbar button{height:30px;padding:0 12px;border:1px solid #667998;border-radius:5px;background:#2a3a55;color:#e9f0ff;font:700 12px -apple-system,BlinkMacSystemFont,sans-serif;cursor:pointer}.toolbar .confirm{border-color:#9aacff;background:#677dda;color:#fff}
   </style>
 </head>
 <body>
-  <div class="hint">可移到任一显示器，在目标屏幕内拖拽框选 · 按 Esc 取消</div>
-  <div id="selection" class="selection"><span id="size" class="size"></span></div>
+  <div class="hint">拖动框内可移动，拖动边缘或角点可调整大小 · Enter 确认 · Esc 取消</div>
+  <div id="selection" class="selection"><span id="size" class="size"></span><i class="handle" data-handle="nw"></i><i class="handle" data-handle="n"></i><i class="handle" data-handle="ne"></i><i class="handle" data-handle="e"></i><i class="handle" data-handle="se"></i><i class="handle" data-handle="s"></i><i class="handle" data-handle="sw"></i><i class="handle" data-handle="w"></i></div>
+  <div id="toolbar" class="toolbar"><button id="cancel">取消</button><button id="confirm" class="confirm">确认区域</button></div>
+  <script src="./areaGeometry.js"></script>
   <script src="./areaOverlay.js"></script>
 </body>
 </html>

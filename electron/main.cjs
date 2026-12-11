@@ -168,9 +168,10 @@ app.whenReady().then(() => {
     return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', displayId: source.display_id || '', thumbnail: source.thumbnail.toDataURL() })) }
   })
   ipcMain.handle('recording:shortcut-status', () => recordingShortcutRegistered)
-  ipcMain.handle('recording:select-area', async (event, sourceId) => {
+  ipcMain.handle('recording:select-area', async (event, sourceId, initialArea) => {
     if (areaPicker) throw new Error('已有区域框选正在进行')
     if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:')) throw new Error('请先选择整块屏幕')
+    if (initialArea != null && !validRecordingArea(initialArea)) throw new Error('原录制区域无效')
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
     const source = sources.find(item => item.id === sourceId)
     if (!source) throw new Error('屏幕已断开，请刷新列表')
@@ -192,7 +193,11 @@ app.whenReady().then(() => {
     const result = new Promise(resolve => { areaPicker = { owner: event.sender.id, windows, sourceByContents, resolve } })
     windows.forEach(window => window.on('closed', () => { if (areaPicker?.windows.includes(window)) closeAreaPicker() }))
     try {
-      await Promise.all(windows.map(window => window.loadFile(path.join(__dirname, 'areaOverlay.html'))))
+      await Promise.all(windows.map((window, index) => window.loadFile(path.join(__dirname, 'areaOverlay.html'), {
+        query: matched[index].source.id === sourceId && initialArea
+          ? Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(initialArea[field])]))
+          : {},
+      })))
       for (const window of windows) window.showInactive()
       const activeWindow = windows.find((window, index) => matched[index].source.id === sourceId)
       activeWindow?.focus()

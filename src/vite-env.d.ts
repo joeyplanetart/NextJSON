@@ -9,7 +9,7 @@ interface Window {
     recordingSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
     recordingShortcutStatus: () => Promise<boolean>
     onRecordingShortcut: (callback: () => void) => () => void
-    selectRecordingArea: (sourceId: string) => Promise<{ sourceId: string; rect: RecordingArea } | null>
+    selectRecordingArea: (sourceId: string, initialArea?: RecordingArea) => Promise<{ sourceId: string; rect: RecordingArea } | null>
     showRecordingOutline: (sourceId: string, area: RecordingArea) => Promise<boolean>
     hideRecordingOutline: () => Promise<boolean>
     updateRecordingControls: (mode: 'idle' | 'starting' | 'recording' | 'paused' | 'saving', seconds: number) => void
