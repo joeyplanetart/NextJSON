@@ -4,11 +4,13 @@ const primary = document.getElementById('primary')
 const stop = document.getElementById('stop')
 const hide = document.getElementById('hide')
 const bar = document.getElementById('bar')
-const vertical = new URLSearchParams(location.search).get('layout') === 'vertical'
+let vertical = new URLSearchParams(location.search).get('layout') === 'vertical'
 bar.classList.toggle('vertical', vertical)
 let mode = 'idle'
+let lastState = { mode: 'idle', seconds: 0 }
 
 function render(state) {
+  lastState = state
   mode = state.mode
   const seconds = Math.max(0, Number(state.seconds) || 0)
   time.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
@@ -31,3 +33,8 @@ primary.addEventListener('click', () => {
 stop.addEventListener('click', () => window.recordingControls.action('stop'))
 hide.addEventListener('click', () => window.recordingControls.action('hide'))
 window.recordingControls.onState(render)
+window.recordingControls.onLayout(layout => {
+  vertical = layout === 'vertical'
+  bar.classList.toggle('vertical', vertical)
+  render(lastState)
+})
