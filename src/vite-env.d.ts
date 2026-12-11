@@ -7,7 +7,10 @@ interface Window {
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
     startScrollshot: () => Promise<boolean>
+    scrollshotSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
     stopScrollshot: () => Promise<boolean>
+    showScrollshotOutline: (sourceId: string, area: RecordingArea) => Promise<boolean>
+    hideScrollshotOutline: () => Promise<boolean>
     captureScrollshot: (sourceId: string, area: RecordingArea) => Promise<Uint8Array>
     copyScrollshot: (bytes: Uint8Array) => Promise<{ width: number; height: number }>
     markScrollshotAccepted: (count: number) => void

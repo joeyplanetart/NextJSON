@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,sans-serif}.boundary{position:absolute;border:3px dashed #54d6f0;box-shadow:0 0 0 1px #15354b,0 0 17px #54d6f088}.label{position:absolute;padding:5px 9px;border:1px solid #79e2f5;border-radius:5px;background:#145872;color:#f3fcff;font-size:12px;font-weight:700;white-space:nowrap}</style></head>
+<body><div id="boundary" class="boundary"></div><div id="label" class="label">滚动截图范围</div>
+<script>
+const params = new URLSearchParams(location.search)
+const area = Object.fromEntries(['x','y','width','height'].map(key => [key, Number(params.get(key))]))
+if (['x','y','width','height'].every(key => Number.isFinite(area[key]))) {
+  const x = area.x * innerWidth, y = area.y * innerHeight, width = area.width * innerWidth, height = area.height * innerHeight
+  Object.assign(document.getElementById('boundary').style, {left:`${x}px`,top:`${y}px`,width:`${width}px`,height:`${height}px`})
+  const label = document.getElementById('label')
+  label.style.left = `${Math.min(Math.max(5,x),Math.max(5,innerWidth-110))}px`
+  label.style.top = `${y >= 34 ? y - 31 : Math.min(innerHeight - 30, y + height + 7)}px`
+} else {document.body.style.display='none'}
+</script></body></html>

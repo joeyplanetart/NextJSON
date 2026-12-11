@@ -60,13 +60,14 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   const refresh = useCallback(async () => {
     if (!window.nextjson) return
     try {
-      const list = await window.nextjson.recordingSources()
+      const list = await window.nextjson.scrollshotSources()
       const screens = list.sources.filter(item => item.kind === 'screen')
       setSources(screens); setPermission(list.permission)
       setSourceId(current => screens.some(item => item.id === current) ? current : screens[0]?.id || '')
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法获取屏幕列表') }
   }, [])
   useEffect(() => { if (active) void refresh() }, [active, refresh])
+  useEffect(() => { if (!active && !sessionRef.current) void window.nextjson?.hideScrollshotOutline() }, [active])
   useEffect(() => () => { if (resultRef.current) URL.revokeObjectURL(resultRef.current) }, [])
 
   const capture = useCallback(async () => {
@@ -97,10 +98,16 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
 
   const chooseArea = async () => {
     if (!window.nextjson || !sourceId) return
+    const previous = selectionRef.current
     setError('')
     try {
+      await window.nextjson.hideScrollshotOutline()
       const next = await window.nextjson.selectRecordingArea(sourceId, selection?.sourceId === sourceId ? selection.rect : undefined)
-      if (next) { setSelection(next); selectionRef.current = next; setSourceId(next.sourceId); setStatus('选区已确定，点击“开始采集”后应用会最小化') }
+      if (next) {
+        await window.nextjson.showScrollshotOutline(next.sourceId, next.rect)
+        setSelection(next); selectionRef.current = next; setSourceId(next.sourceId)
+        setStatus('选区已确定。桌面上的青色虚线标出采集范围')
+      } else if (previous) await window.nextjson.showScrollshotOutline(previous.sourceId, previous.rect)
     } catch (cause) { setError(cause instanceof Error ? cause.message : '框选失败') }
   }
 
@@ -110,6 +117,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
     if (resultRef.current) URL.revokeObjectURL(resultRef.current)
     resultRef.current = null; setResult(null)
     try {
+      await window.nextjson.showScrollshotOutline(selectionRef.current.sourceId, selectionRef.current.rect)
       await window.nextjson.startScrollshot()
       sessionRef.current = true; setCapturing(true)
       setStatus('已开始采集。切换到目标页面顶部，按 ⌘⇧8 截取第一段')
@@ -151,17 +159,32 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
   }
 
+  const selectedSource = sources.find(source => source.id === (selection?.sourceId || sourceId))
+  const selectSource = (next: string) => {
+    void window.nextjson?.hideScrollshotOutline()
+    setSourceId(next); setSelection(null); selectionRef.current = null
+    setStatus('已切换屏幕，请重新框选截图区域')
+  }
+
   return <main className="scrollshot-tool">
     <header className="scrollshot-heading"><span className="eyebrow">QA EVIDENCE</span><h1>滚动截图</h1><p>框选需要截取的页面区域，逐屏向下滚动并采集，最后拼接为一张 PNG 长图。</p></header>
     {!window.nextjson ? <div className="scrollshot-note">请在 NextJSON Mac 应用中使用滚动截图。</div> : <>
-      <section className="scrollshot-card"><div className="scrollshot-card-title"><Monitor size={18} /><strong>1 · 选择截图范围</strong><button onClick={() => void refresh()} disabled={capturing}><RefreshCw size={15} />刷新屏幕</button></div>
-        {permission !== 'granted' && <p className="scrollshot-warning">需要在 macOS“屏幕录制”权限中允许 NextJSON，授权后可能需要重启应用。</p>}
-        <div className="scrollshot-row"><label>屏幕 <select value={sourceId} disabled={capturing} onChange={event => { setSourceId(event.target.value); setSelection(null); selectionRef.current = null }}>{sources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select></label><button className="scrollshot-primary" disabled={!sourceId || capturing} onClick={() => void chooseArea()}><Scissors size={15} />{selection ? '调整选区' : '框选区域'}</button></div>
-        <p className="scrollshot-hint">{selection ? `已选区域：${Math.round(selection.rect.width * 100)}% × ${Math.round(selection.rect.height * 100)}%。请让页面内容填满选区，避开固定导航栏。` : '可在任一显示器上框选；拖动边缘可继续调整大小。'}</p>
-      </section>
-      <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用最小化。切换到目标页面顶部，按 <kbd>⌘⇧8</kbd> 截取第一段；向下滚动约半个选区高度，再按一次采集下一段。不要改变页面缩放或选区宽度。Dock 图标角标显示采集段数，完成后回到 NextJSON。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />完成拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => { void window.nextjson?.stopScrollshot(); sessionRef.current = false; setCapturing(false); setStatus('已取消采集') }}>取消</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
-      {status && <div className="scrollshot-status"><Check size={16} />{status}</div>}{error && <div className="scrollshot-error" role="alert">{error}</div>}
-      {result && <section className="scrollshot-card scrollshot-result"><div className="scrollshot-card-title"><ImageDown size={18} /><strong>长图预览</strong><span>{result.width} × {result.height} · {(result.blob.size / 1024 / 1024).toFixed(1)} MB</span></div><div className="scrollshot-preview"><img src={result.url} alt="滚动截图拼接结果" /></div><div className="scrollshot-actions"><button className="scrollshot-primary" onClick={() => void copy()}><Copy size={15} />复制图片</button><button onClick={() => void save()}><ImageDown size={15} />保存 PNG</button></div></section>}
+      <div className="scrollshot-layout">
+        <div className="scrollshot-steps">
+          <section className="scrollshot-card"><div className="scrollshot-card-title"><Monitor size={18} /><strong>1 · 选择截图范围</strong><button onClick={() => void refresh()} disabled={capturing}><RefreshCw size={15} />刷新屏幕</button></div>
+            {permission !== 'granted' && <p className="scrollshot-warning">需要在 macOS“屏幕录制”权限中允许 NextJSON，授权后可能需要重启应用。</p>}
+            <div className="scrollshot-source-grid">{sources.map(source => <button className={`scrollshot-source ${sourceId === source.id ? 'selected' : ''}`} key={source.id} disabled={capturing} onClick={() => selectSource(source.id)}><span className="scrollshot-source-thumb">{source.thumbnail ? <img src={source.thumbnail} alt={`${source.name} 预览`} /> : <Monitor size={30} />}</span><span className="scrollshot-source-name"><Monitor size={14} />{source.name}{sourceId === source.id && <Check size={15} />}</span></button>)}</div>
+            {!sources.length && <p>未找到屏幕，请检查屏幕录制权限后刷新。</p>}
+            <div className="scrollshot-area-action"><button className="scrollshot-primary" disabled={!sourceId || capturing} onClick={() => void chooseArea()}><Scissors size={15} />{selection ? '调整选区' : '框选区域'}</button><span>{selection ? `已选 ${Math.round(selection.rect.width * 100)}% × ${Math.round(selection.rect.height * 100)}% · 桌面青色虚线标示范围` : '可在任一显示器框选，拖动边缘继续调整'}</span></div>
+          </section>
+          <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用最小化，桌面青色虚线会保留。切到页面顶部按 <kbd>⌘⇧8</kbd> 截取首段；向下滚动约半屏，再按一次采集下一段。边框在每次采集时会短暂隐藏。完成后回到 NextJSON。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />完成拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => { void window.nextjson?.stopScrollshot(); sessionRef.current = false; setCapturing(false); setStatus('已取消采集') }}>取消</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
+          {status && <div className="scrollshot-status"><Check size={16} />{status}</div>}{error && <div className="scrollshot-error" role="alert">{error}</div>}
+        </div>
+        <section className="scrollshot-card scrollshot-result"><div className="scrollshot-card-title"><ImageDown size={18} /><strong>{result ? '长图预览' : '采集范围预览'}</strong><span>{result ? `${result.width} × ${result.height} · ${(result.blob.size / 1024 / 1024).toFixed(1)} MB` : selection ? selectedSource?.name : '等待框选'}</span></div>
+          <div className="scrollshot-preview">{result ? <img src={result.url} alt="滚动截图拼接结果" /> : selectedSource?.thumbnail ? <div className="scrollshot-range-preview"><img src={selectedSource.thumbnail} alt={`${selectedSource.name} 截图范围预览`} />{selection && <i className="scrollshot-range" style={{ left: `${selection.rect.x * 100}%`, top: `${selection.rect.y * 100}%`, width: `${selection.rect.width * 100}%`, height: `${selection.rect.height * 100}%` }} />}</div> : <div className="scrollshot-preview-empty"><Monitor size={35} />选择屏幕并框选后，这里会显示采集范围</div>}</div>
+          <div className="scrollshot-preview-footer">{result ? <><button className="scrollshot-primary" onClick={() => void copy()}><Copy size={15} />复制图片</button><button onClick={() => void save()}><ImageDown size={15} />保存 PNG</button></> : <span>{selection ? '青色虚线对应桌面上的实际采集区域；完成后这里会显示长图。' : '请先在左侧选择屏幕并框选范围。'}</span>}</div>
+        </section>
+      </div>
     </>}
   </main>
 }

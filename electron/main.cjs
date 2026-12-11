@@ -23,6 +23,7 @@ const repeatControllers = new Map()
 const recordingStore = createRecordingStore(() => app.getPath('downloads'))
 const selectedCaptureSources = new Map()
 const recordingOutlines = new Map()
+const scrollshotOutlines = new Map()
 const outlineVersions = new Map()
 const recordingControlStates = new Map()
 const recordingPreview = createRecordingPreview()
@@ -40,6 +41,13 @@ function stopScrollshot(owner) {
   scrollshotOwner = null
   globalShortcut.unregister(SCROLLSHOT_SHORTCUT)
   app.dock?.setBadge('')
+  hideScrollshotOutline(owner)
+}
+
+function hideScrollshotOutline(owner) {
+  const current = scrollshotOutlines.get(owner)
+  scrollshotOutlines.delete(owner)
+  if (current && !current.window.isDestroyed()) current.window.close()
 }
 
 function closeAreaPicker(result = null) {
@@ -124,8 +132,8 @@ function createWindow() {
       win.webContents.send('app:open-shortcut')
     }
   })
-  win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { stopScrollshot(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.webContents.on('did-start-navigation', (_event, _details) => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
+  win.on('closed', () => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -142,7 +150,7 @@ app.whenReady().then(() => {
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
-    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item))
+    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item) && ![...scrollshotOutlines.values()].some(outline => outline.window === item))
     if (!win) return
     if (win.isMinimized()) win.restore()
     if (!win.isVisible()) win.show()
@@ -176,6 +184,10 @@ app.whenReady().then(() => {
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } })
     return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', displayId: source.display_id || '', thumbnail: source.thumbnail.toDataURL() })) }
   })
+  ipcMain.handle('scrollshot:sources', async () => {
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 640, height: 360 } })
+    return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: 'screen', displayId: source.display_id || '', thumbnail: source.thumbnail.toDataURL() })) }
+  })
   ipcMain.handle('recording:shortcut-status', () => recordingShortcutRegistered)
   ipcMain.handle('scrollshot:start', event => {
     if (process.platform !== 'darwin') throw new Error('滚动截图目前仅支持 macOS')
@@ -187,28 +199,66 @@ app.whenReady().then(() => {
     BrowserWindow.fromWebContents(event.sender)?.minimize()
     return true
   })
-  ipcMain.handle('scrollshot:stop', event => { stopScrollshot(event.sender.id); const win = BrowserWindow.fromWebContents(event.sender); if (win?.isMinimized()) win.restore(); return true })
+  ipcMain.handle('scrollshot:outline:show', async (event, sourceId, area) => {
+    if (process.platform !== 'darwin' || typeof sourceId !== 'string' || !sourceId.startsWith('screen:') || !validRecordingArea(area)) throw new Error('截图区域无效')
+    const owner = event.sender.id
+    const key = `${sourceId}:${area.x}:${area.y}:${area.width}:${area.height}`
+    const existing = scrollshotOutlines.get(owner)
+    if (existing?.key === key && !existing.window.isDestroyed()) { existing.window.showInactive(); return true }
+    hideScrollshotOutline(owner)
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+    const match = matchDisplaySources(screen.getAllDisplays(), sources).find(item => item.source.id === sourceId)
+    if (!match) throw new Error('无法定位截图屏幕，请重新框选')
+    const bounds = match.display.bounds
+    const overlay = new BrowserWindow({
+      x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height,
+      frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false,
+      fullscreenable: false, hasShadow: false, backgroundColor: '#00000000', show: false,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    })
+    overlay.setAlwaysOnTop(true, 'screen-saver')
+    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    overlay.setIgnoreMouseEvents(true, { forward: true })
+    scrollshotOutlines.set(owner, { window: overlay, key })
+    overlay.on('closed', () => { if (scrollshotOutlines.get(owner)?.window === overlay) scrollshotOutlines.delete(owner) })
+    try {
+      await overlay.loadFile(path.join(__dirname, 'scrollshotOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) })
+      if (!overlay.isDestroyed()) overlay.showInactive()
+      return true
+    } catch (cause) { hideScrollshotOutline(owner); throw cause }
+  })
+  ipcMain.handle('scrollshot:outline:hide', event => { hideScrollshotOutline(event.sender.id); return true })
+  ipcMain.handle('scrollshot:stop', event => { stopScrollshot(event.sender.id); hideScrollshotOutline(event.sender.id); const win = BrowserWindow.fromWebContents(event.sender); if (win?.isMinimized()) win.restore(); return true })
   ipcMain.on('scrollshot:accepted', (event, count) => {
     if (scrollshotOwner === event.sender.id && Number.isSafeInteger(count) && count >= 0 && count <= 20) app.dock?.setBadge(count ? String(count) : '')
   })
   ipcMain.handle('scrollshot:capture', async (event, sourceId, area) => {
     if (scrollshotOwner !== event.sender.id) throw new Error('请先开始滚动截图')
     if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:') || !validRecordingArea(area)) throw new Error('截图区域无效')
-    const displays = screen.getAllDisplays()
-    const maxWidth = Math.max(...displays.map(display => Math.ceil(display.bounds.width * display.scaleFactor)))
-    const maxHeight = Math.max(...displays.map(display => Math.ceil(display.bounds.height * display.scaleFactor)))
-    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: maxWidth, height: maxHeight } })
-    const match = matchDisplaySources(displays, sources).find(item => item.source.id === sourceId)
-    if (!match) throw new Error('截图屏幕已改变，请重新框选')
-    const image = match.source.thumbnail
-    if (image.isEmpty()) throw new Error('无法读取屏幕画面，请检查屏幕录制权限')
-    const size = image.getSize()
-    const x = Math.floor(area.x * size.width)
-    const y = Math.floor(area.y * size.height)
-    const width = Math.min(size.width - x, Math.ceil(area.width * size.width))
-    const height = Math.min(size.height - y, Math.ceil(area.height * size.height))
-    if (width < 80 || height < 120) throw new Error('截图区域太小，请重新框选')
-    return image.crop({ x, y, width, height }).toPNG()
+    const outline = scrollshotOutlines.get(event.sender.id)?.window
+    if (outline && !outline.isDestroyed()) {
+      outline.hide()
+      await new Promise(resolve => setTimeout(resolve, 150))
+    }
+    try {
+      const displays = screen.getAllDisplays()
+      const maxWidth = Math.max(...displays.map(display => Math.ceil(display.bounds.width * display.scaleFactor)))
+      const maxHeight = Math.max(...displays.map(display => Math.ceil(display.bounds.height * display.scaleFactor)))
+      const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: maxWidth, height: maxHeight } })
+      const match = matchDisplaySources(displays, sources).find(item => item.source.id === sourceId)
+      if (!match) throw new Error('截图屏幕已改变，请重新框选')
+      const image = match.source.thumbnail
+      if (image.isEmpty()) throw new Error('无法读取屏幕画面，请检查屏幕录制权限')
+      const size = image.getSize()
+      const x = Math.floor(area.x * size.width)
+      const y = Math.floor(area.y * size.height)
+      const width = Math.min(size.width - x, Math.ceil(area.width * size.width))
+      const height = Math.min(size.height - y, Math.ceil(area.height * size.height))
+      if (width < 80 || height < 120) throw new Error('截图区域太小，请重新框选')
+      return image.crop({ x, y, width, height }).toPNG()
+    } finally {
+      if (scrollshotOwner === event.sender.id && outline && !outline.isDestroyed()) outline.showInactive()
+    }
   })
   ipcMain.handle('scrollshot:copy', (_event, bytes) => {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 8 || bytes.byteLength > 200 * 1024 * 1024) throw new Error('长图数据无效或过大')
