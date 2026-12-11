@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('nextjson', {
+  platform: process.platform,
   openFile: () => ipcRenderer.invoke('file:open'),
   saveFile: (content, name, format) => ipcRenderer.invoke('file:save', { content, name, format }),
   saveImage: (bytes, name, format) => ipcRenderer.invoke('image:save', { bytes, name, format }),

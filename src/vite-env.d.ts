@@ -2,6 +2,7 @@
 
 interface Window {
   nextjson?: {
+    platform: NodeJS.Platform
     openFile: () => Promise<{ name: string; content: string } | null>
     saveFile: (content: string, name?: string, format?: 'json' | 'yaml' | 'xml') => Promise<boolean>
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>

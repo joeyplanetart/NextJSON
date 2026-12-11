@@ -1,0 +1,25 @@
+name: Windows build
+
+on:
+  push:
+    branches: [codex/windows-support]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun test
+      - run: bun run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NextJSON-windows-x64-unsigned
+          path: release/*.exe
+          if-no-files-found: error

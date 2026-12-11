@@ -1,6 +1,6 @@
 # NextJSON
 
-面向 QA 和测试开发的 macOS 工具集，使用 Bun、React 和 Electron 构建。在同一个应用中查看与转换数据、分析请求、准备测试数据、处理图片和录屏。
+面向 QA 和测试开发的桌面工具集，使用 Bun、React 和 Electron 构建。在同一个应用中查看与转换数据、分析请求、准备测试数据、处理图片和录屏。
 
 **常用入口：** JSON / YAML / XML 查看与转换 · JSONPath 提取 · 文件比对 · cURL 转代码 · HAR 分析与接口测试 · 二维码生成 · 手机互传 · 屏幕录制
 
@@ -136,6 +136,20 @@ bun run dist:mac
 首次构建前，`build/icon.icns` 可以通过 `scripts/make-icon.swift` 和 macOS 的 `sips`、`iconutil` 重新生成。当前仓库已包含图标。
 
 公开分发需要配置 Apple Developer ID 签名和公证；本地构建无需证书。
+
+## 构建 Windows 应用（`codex/windows-support` 分支）
+
+在 Windows x64 电脑上安装 Bun，克隆本分支后运行：
+
+```powershell
+bun install --frozen-lockfile
+bun test
+bun run dist:win
+```
+
+安装包输出在 `release/` 目录；仅需解压后的程序可运行 `bun run pack:win`。推送本分支时，GitHub Actions 也会在 Windows 上运行测试和打包，并提供未签名的 `.exe` 构建产物。Windows 图标使用 `build/icon.png`。
+
+目前 Windows 构建未配置代码签名，首次下载运行时可能出现 SmartScreen 提示。公开分发时应使用受信任的 Authenticode 证书签名；代码签名的发布者信誉仍需逐步建立。此分支的录屏、跨显示器框选、麦克风和手机互传需要在实际 Windows 设备上完成操作验证。
 
 ## 验证
 

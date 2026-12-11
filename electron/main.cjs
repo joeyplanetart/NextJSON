@@ -72,7 +72,11 @@ async function decodeIncomingImage(item) {
     const source = path.join(tempDir, path.basename(item.name))
     const output = path.join(tempDir, 'normalized.png')
     await fs.writeFile(source, item.bytes)
-    await execFileAsync('/usr/bin/sips', [...(transforms[orientation] || []), '-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
+    if (process.platform === 'darwin') {
+      await execFileAsync('/usr/bin/sips', [...(transforms[orientation] || []), '-s', 'format', 'png', source, '--out', output], { timeout: 15_000 })
+    } else {
+      await execFileAsync(ffmpegBinary(), ['-hide_banner', '-loglevel', 'error', '-y', '-autorotate', '-i', source, '-frames:v', '1', '-an', '-sn', output], { timeout: 30_000 })
+    }
     image = nativeImage.createFromBuffer(stripPngExif(await fs.readFile(output)))
   } catch { throw new Error('无法按照片方向读取图片，请尝试先转换为 PNG') }
   finally { await fs.rm(tempDir, { recursive: true, force: true }) }
@@ -88,8 +92,7 @@ function createWindow() {
     minHeight: 600,
     title: 'NextJSON',
     backgroundColor: '#10141d',
-    titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 18, y: 17 },
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 17 } } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -110,7 +113,7 @@ function createWindow() {
   win.webContents.on('will-navigate', event => event.preventDefault())
 
   win.webContents.on('before-input-event', (event, input) => {
-    if (input.meta && input.key.toLowerCase() === 'o') {
+    if ((process.platform === 'darwin' ? input.meta : input.control) && input.key.toLowerCase() === 'o') {
       event.preventDefault()
       win.webContents.send('app:open-shortcut')
     }
@@ -297,7 +300,7 @@ app.whenReady().then(() => {
     if (!((action === 'start' && state === 'idle') || (action === 'pause' && state === 'recording') || (action === 'resume' && state === 'paused') || (action === 'stop' && (state === 'recording' || state === 'paused')))) return
     BrowserWindow.getAllWindows().find(win => win.webContents.id === owner)?.webContents.send('recording:control:action', action)
   })
-  ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
+  ipcMain.handle('recording:open-permission', () => process.platform === 'darwin' ? shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture') : false)
   ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))
   ipcMain.handle('recording:begin', async (event, sourceId) => {
     if (typeof sourceId !== 'string' || !/^(screen|window):\d+:\d+$/.test(sourceId)) throw new Error('请选择有效的屏幕或窗口')

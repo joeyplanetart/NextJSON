@@ -11,6 +11,8 @@
     "preview": "vite preview",
     "pack:mac": "bun run build && electron-builder --mac dir",
     "dist:mac": "bun run build && electron-builder --mac dmg",
+    "pack:win": "bun run build && electron-builder --win dir --x64",
+    "dist:win": "bun run build && electron-builder --win nsis --x64",
     "test": "bun test"
   },
   "dependencies": {
@@ -61,7 +63,11 @@
       "output": "release"
     },
     "files": ["dist/**/*", "electron/**/*", "package.json"],
-    "asarUnpack": ["node_modules/ffmpeg-static/ffmpeg"],
+    "asarUnpack": ["node_modules/ffmpeg-static/ffmpeg*"],
+    "win": {
+      "icon": "build/icon.png",
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
+    },
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.icns",
