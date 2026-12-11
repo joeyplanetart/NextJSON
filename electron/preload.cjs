@@ -5,6 +5,16 @@ contextBridge.exposeInMainWorld('nextjson', {
   saveFile: (content, name, format) => ipcRenderer.invoke('file:save', { content, name, format }),
   saveImage: (bytes, name, format) => ipcRenderer.invoke('image:save', { bytes, name, format }),
   copy: text => ipcRenderer.send('clipboard:write', text),
+  startScrollshot: () => ipcRenderer.invoke('scrollshot:start'),
+  stopScrollshot: () => ipcRenderer.invoke('scrollshot:stop'),
+  captureScrollshot: (sourceId, area) => ipcRenderer.invoke('scrollshot:capture', sourceId, area),
+  copyScrollshot: bytes => ipcRenderer.invoke('scrollshot:copy', bytes),
+  markScrollshotAccepted: count => ipcRenderer.send('scrollshot:accepted', count),
+  onScrollshotShortcut: callback => {
+    const listener = () => callback()
+    ipcRenderer.on('scrollshot:capture-shortcut', listener)
+    return () => ipcRenderer.removeListener('scrollshot:capture-shortcut', listener)
+  },
   recordingSources: () => ipcRenderer.invoke('recording:sources'),
   recordingShortcutStatus: () => ipcRenderer.invoke('recording:shortcut-status'),
   onRecordingShortcut: callback => {

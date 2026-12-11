@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Check, Copy, ImageDown, Monitor, MousePointer2, RefreshCw, Scissors, Square } from 'lucide-react'
+import { findScrollOverlap, type ScrollFrame } from './scrollStitch'
+import './scrollScreenshot.css'
+
+type CapturedFrame = ScrollFrame & { image: ImageData; overlap: number }
+type Selection = { sourceId: string; rect: RecordingArea }
+const maxHeight = 18_000
+const maxPixels = 75_000_000
+
+async function readFrame(bytes: Uint8Array): Promise<CapturedFrame> {
+  const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = bitmap.width; canvas.height = bitmap.height
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) throw new Error('无法处理截图画面')
+    context.drawImage(bitmap, 0, 0)
+    const image = context.getImageData(0, 0, canvas.width, canvas.height)
+    return { width: canvas.width, height: canvas.height, data: image.data, image, overlap: 0 }
+  } finally { bitmap.close() }
+}
+
+async function compose(frames: CapturedFrame[]) {
+  if (!frames.length) throw new Error('还没有采集画面')
+  const width = frames[0].width
+  const height = frames.reduce((sum, frame, index) => sum + frame.height - (index ? frame.overlap : 0), 0)
+  if (height > maxHeight || width * height > maxPixels) throw new Error('长图已超过尺寸上限，请减少采集段数或缩小选区')
+  const canvas = document.createElement('canvas')
+  canvas.width = width; canvas.height = height
+  const context = canvas.getContext('2d', { alpha: false })
+  if (!context) throw new Error('无法创建长图画布')
+  let position = 0
+  for (const [index, frame] of frames.entries()) {
+    if (index === 0) context.putImageData(frame.image, 0, 0)
+    else context.putImageData(frame.image, 0, position - frame.overlap, 0, frame.overlap, frame.width, frame.height - frame.overlap)
+    position += frame.height - (index ? frame.overlap : 0)
+  }
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('无法导出 PNG 长图')), 'image/png'))
+  return { blob, width, height }
+}
+
+export default function ScrollScreenshotTool({ active }: { active: boolean }) {
+  const [sources, setSources] = useState<RecordingSource[]>([])
+  const [permission, setPermission] = useState('unknown')
+  const [sourceId, setSourceId] = useState('')
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [capturing, setCapturing] = useState(false)
+  const [count, setCount] = useState(0)
+  const [result, setResult] = useState<{ url: string; blob: Blob; width: number; height: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+  const selectionRef = useRef<Selection | null>(null)
+  const sessionRef = useRef(false)
+  const busyRef = useRef(false)
+  const framesRef = useRef<CapturedFrame[]>([])
+  const resultRef = useRef<string | null>(null)
+
+  const refresh = useCallback(async () => {
+    if (!window.nextjson) return
+    try {
+      const list = await window.nextjson.recordingSources()
+      const screens = list.sources.filter(item => item.kind === 'screen')
+      setSources(screens); setPermission(list.permission)
+      setSourceId(current => screens.some(item => item.id === current) ? current : screens[0]?.id || '')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '无法获取屏幕列表') }
+  }, [])
+  useEffect(() => { if (active) void refresh() }, [active, refresh])
+  useEffect(() => () => { if (resultRef.current) URL.revokeObjectURL(resultRef.current) }, [])
+
+  const capture = useCallback(async () => {
+    const bridge = window.nextjson
+    const selected = selectionRef.current
+    if (!bridge || !selected || !sessionRef.current || busyRef.current) return false
+    busyRef.current = true; setBusy(true); setError('')
+    try {
+      const frame = await readFrame(await bridge.captureScrollshot(selected.sourceId, selected.rect))
+      const frames = framesRef.current
+      if (frames.length) {
+        const match = findScrollOverlap(frames.at(-1)!, frame)
+        if (match.kind === 'duplicate') { setStatus('画面未滚动，跳过相同的一段'); return true }
+        if (match.kind === 'none') { setError('没有找到可靠的重叠区域。请回到上一段附近，向下滚动约半屏后重试。'); return false }
+        frame.overlap = match.overlap
+      }
+      const height = frames.reduce((sum, item, index) => sum + item.height - (index ? item.overlap : 0), 0) + frame.height - (frames.length ? frame.overlap : 0)
+      if (height > maxHeight || frame.width * height > maxPixels || frames.length >= 20) throw new Error('已达到长图尺寸上限，请完成拼接')
+      frames.push(frame)
+      bridge.markScrollshotAccepted(frames.length)
+      setCount(frames.length)
+      setStatus(`第 ${frames.length} 段已采集，向下滚动约半屏后按 ⌘⇧8 继续`)
+      return true
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '截图失败，请重试'); return false }
+    finally { busyRef.current = false; setBusy(false) }
+  }, [])
+  useEffect(() => window.nextjson?.onScrollshotShortcut(() => { void capture() }), [capture])
+
+  const chooseArea = async () => {
+    if (!window.nextjson || !sourceId) return
+    setError('')
+    try {
+      const next = await window.nextjson.selectRecordingArea(sourceId, selection?.sourceId === sourceId ? selection.rect : undefined)
+      if (next) { setSelection(next); selectionRef.current = next; setSourceId(next.sourceId); setStatus('选区已确定，点击“开始采集”后应用会最小化') }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '框选失败') }
+  }
+
+  const start = async () => {
+    if (!window.nextjson || !selectionRef.current) return
+    setError(''); setStatus('正在准备首段截图…'); framesRef.current = []; setCount(0)
+    if (resultRef.current) URL.revokeObjectURL(resultRef.current)
+    resultRef.current = null; setResult(null)
+    try {
+      await window.nextjson.startScrollshot()
+      sessionRef.current = true; setCapturing(true)
+      setStatus('已开始采集。切换到目标页面顶部，按 ⌘⇧8 截取第一段')
+    } catch (cause) { sessionRef.current = false; setCapturing(false); setError(cause instanceof Error ? cause.message : '无法开始截图') }
+  }
+
+  const finish = async () => {
+    if (!window.nextjson) return
+    sessionRef.current = false; setCapturing(false)
+    await window.nextjson.stopScrollshot()
+    try {
+      const image = await compose(framesRef.current)
+      const url = URL.createObjectURL(image.blob)
+      if (resultRef.current) URL.revokeObjectURL(resultRef.current)
+      resultRef.current = url
+      setResult({ ...image, url }); setError(''); setStatus(`已拼接 ${framesRef.current.length} 段，可复制或保存 PNG`)
+      framesRef.current = []
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '拼接失败') }
+  }
+
+  const removeLast = () => {
+    if (busyRef.current || !framesRef.current.length) return
+    framesRef.current.pop()
+    const next = framesRef.current.length
+    window.nextjson?.markScrollshotAccepted(next)
+    setCount(next); setError(''); setStatus(next ? `已移除上一段，当前保留 ${next} 段` : '已移除全部画面，按 ⌘⇧8 重新截取首段')
+  }
+
+  const copy = async () => {
+    if (!result || !window.nextjson) return
+    try { await window.nextjson.copyScrollshot(new Uint8Array(await result.blob.arrayBuffer())); setStatus('长图已复制，可粘贴到 Jira') }
+    catch (cause) { setError(cause instanceof Error ? cause.message : '复制失败') }
+  }
+  const save = async () => {
+    if (!result || !window.nextjson) return
+    try {
+      const name = `NextJSON-scroll-${new Date().toISOString().replace(/[:.]/g, '-')}.png`
+      if (await window.nextjson.saveImage(new Uint8Array(await result.blob.arrayBuffer()), name, 'png')) setStatus('PNG 长图已保存')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') }
+  }
+
+  return <main className="scrollshot-tool">
+    <header className="scrollshot-heading"><span className="eyebrow">QA EVIDENCE</span><h1>滚动截图</h1><p>框选需要截取的页面区域，逐屏向下滚动并采集，最后拼接为一张 PNG 长图。</p></header>
+    {!window.nextjson ? <div className="scrollshot-note">请在 NextJSON Mac 应用中使用滚动截图。</div> : <>
+      <section className="scrollshot-card"><div className="scrollshot-card-title"><Monitor size={18} /><strong>1 · 选择截图范围</strong><button onClick={() => void refresh()} disabled={capturing}><RefreshCw size={15} />刷新屏幕</button></div>
+        {permission !== 'granted' && <p className="scrollshot-warning">需要在 macOS“屏幕录制”权限中允许 NextJSON，授权后可能需要重启应用。</p>}
+        <div className="scrollshot-row"><label>屏幕 <select value={sourceId} disabled={capturing} onChange={event => { setSourceId(event.target.value); setSelection(null); selectionRef.current = null }}>{sources.map(source => <option key={source.id} value={source.id}>{source.name}</option>)}</select></label><button className="scrollshot-primary" disabled={!sourceId || capturing} onClick={() => void chooseArea()}><Scissors size={15} />{selection ? '调整选区' : '框选区域'}</button></div>
+        <p className="scrollshot-hint">{selection ? `已选区域：${Math.round(selection.rect.width * 100)}% × ${Math.round(selection.rect.height * 100)}%。请让页面内容填满选区，避开固定导航栏。` : '可在任一显示器上框选；拖动边缘可继续调整大小。'}</p>
+      </section>
+      <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用最小化。切换到目标页面顶部，按 <kbd>⌘⇧8</kbd> 截取第一段；向下滚动约半个选区高度，再按一次采集下一段。不要改变页面缩放或选区宽度。Dock 图标角标显示采集段数，完成后回到 NextJSON。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />完成拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => { void window.nextjson?.stopScrollshot(); sessionRef.current = false; setCapturing(false); setStatus('已取消采集') }}>取消</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
+      {status && <div className="scrollshot-status"><Check size={16} />{status}</div>}{error && <div className="scrollshot-error" role="alert">{error}</div>}
+      {result && <section className="scrollshot-card scrollshot-result"><div className="scrollshot-card-title"><ImageDown size={18} /><strong>长图预览</strong><span>{result.width} × {result.height} · {(result.blob.size / 1024 / 1024).toFixed(1)} MB</span></div><div className="scrollshot-preview"><img src={result.url} alt="滚动截图拼接结果" /></div><div className="scrollshot-actions"><button className="scrollshot-primary" onClick={() => void copy()}><Copy size={15} />复制图片</button><button onClick={() => void save()}><ImageDown size={15} />保存 PNG</button></div></section>}
+    </>}
+  </main>
+}

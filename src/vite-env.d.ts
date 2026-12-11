@@ -6,6 +6,12 @@ interface Window {
     saveFile: (content: string, name?: string, format?: 'json' | 'yaml' | 'xml') => Promise<boolean>
     saveImage: (bytes: Uint8Array, name: string, format: 'jpeg' | 'png' | 'webp') => Promise<boolean>
     copy: (text: string) => void
+    startScrollshot: () => Promise<boolean>
+    stopScrollshot: () => Promise<boolean>
+    captureScrollshot: (sourceId: string, area: RecordingArea) => Promise<Uint8Array>
+    copyScrollshot: (bytes: Uint8Array) => Promise<{ width: number; height: number }>
+    markScrollshotAccepted: (count: number) => void
+    onScrollshotShortcut: (callback: () => void) => () => void
     recordingSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
     recordingShortcutStatus: () => Promise<boolean>
     onRecordingShortcut: (callback: () => void) => () => void

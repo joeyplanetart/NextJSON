@@ -32,6 +32,15 @@ const ffmpegBinary = () => require('ffmpeg-static').replace(`${path.sep}app.asar
 let areaPicker = null
 let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
+const SCROLLSHOT_SHORTCUT = 'CommandOrControl+Shift+8'
+let scrollshotOwner = null
+
+function stopScrollshot(owner) {
+  if (scrollshotOwner !== owner) return
+  scrollshotOwner = null
+  globalShortcut.unregister(SCROLLSHOT_SHORTCUT)
+  app.dock?.setBadge('')
+}
 
 function closeAreaPicker(result = null) {
   const picker = areaPicker
@@ -116,7 +125,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.on('closed', () => { stopScrollshot(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -140,7 +149,7 @@ app.whenReady().then(() => {
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('recording:shortcut'))
     else win.webContents.send('recording:shortcut')
   })
-  app.on('will-quit', () => { globalShortcut.unregister(RECORDING_SHORTCUT); recordingPreview.close() })
+  app.on('will-quit', () => { globalShortcut.unregister(RECORDING_SHORTCUT); globalShortcut.unregister(SCROLLSHOT_SHORTCUT); recordingPreview.close() })
   ipcMain.handle('file:open', async () => {
     const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: '数据文件', extensions: ['json', 'yaml', 'yml', 'xml', 'txt'] }, { name: '所有文件', extensions: ['*'] }] })
     if (result.canceled || !result.filePaths[0]) return null
@@ -168,6 +177,50 @@ app.whenReady().then(() => {
     return { permission: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted', sources: sources.map(source => ({ id: source.id, name: source.name, kind: source.id.startsWith('screen:') ? 'screen' : 'window', displayId: source.display_id || '', thumbnail: source.thumbnail.toDataURL() })) }
   })
   ipcMain.handle('recording:shortcut-status', () => recordingShortcutRegistered)
+  ipcMain.handle('scrollshot:start', event => {
+    if (process.platform !== 'darwin') throw new Error('滚动截图目前仅支持 macOS')
+    if (scrollshotOwner != null && scrollshotOwner !== event.sender.id) throw new Error('已有滚动截图正在进行')
+    if (scrollshotOwner == null && !globalShortcut.register(SCROLLSHOT_SHORTCUT, () => {
+      BrowserWindow.getAllWindows().find(win => win.webContents.id === scrollshotOwner)?.webContents.send('scrollshot:capture-shortcut')
+    })) throw new Error('⌘⇧8 已被其他应用占用，无法开始采集')
+    scrollshotOwner = event.sender.id
+    BrowserWindow.fromWebContents(event.sender)?.minimize()
+    return true
+  })
+  ipcMain.handle('scrollshot:stop', event => { stopScrollshot(event.sender.id); const win = BrowserWindow.fromWebContents(event.sender); if (win?.isMinimized()) win.restore(); return true })
+  ipcMain.on('scrollshot:accepted', (event, count) => {
+    if (scrollshotOwner === event.sender.id && Number.isSafeInteger(count) && count >= 0 && count <= 20) app.dock?.setBadge(count ? String(count) : '')
+  })
+  ipcMain.handle('scrollshot:capture', async (event, sourceId, area) => {
+    if (scrollshotOwner !== event.sender.id) throw new Error('请先开始滚动截图')
+    if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:') || !validRecordingArea(area)) throw new Error('截图区域无效')
+    const displays = screen.getAllDisplays()
+    const maxWidth = Math.max(...displays.map(display => Math.ceil(display.bounds.width * display.scaleFactor)))
+    const maxHeight = Math.max(...displays.map(display => Math.ceil(display.bounds.height * display.scaleFactor)))
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: maxWidth, height: maxHeight } })
+    const match = matchDisplaySources(displays, sources).find(item => item.source.id === sourceId)
+    if (!match) throw new Error('截图屏幕已改变，请重新框选')
+    const image = match.source.thumbnail
+    if (image.isEmpty()) throw new Error('无法读取屏幕画面，请检查屏幕录制权限')
+    const size = image.getSize()
+    const x = Math.floor(area.x * size.width)
+    const y = Math.floor(area.y * size.height)
+    const width = Math.min(size.width - x, Math.ceil(area.width * size.width))
+    const height = Math.min(size.height - y, Math.ceil(area.height * size.height))
+    if (width < 80 || height < 120) throw new Error('截图区域太小，请重新框选')
+    return image.crop({ x, y, width, height }).toPNG()
+  })
+  ipcMain.handle('scrollshot:copy', (_event, bytes) => {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength < 8 || bytes.byteLength > 200 * 1024 * 1024) throw new Error('长图数据无效或过大')
+    if (!Buffer.from(bytes.subarray(0, 8)).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('长图必须为 PNG')
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+    if (image.isEmpty()) throw new Error('无法读取长图')
+    const size = image.getSize()
+    if (size.width * size.height > 75_000_000) throw new Error('长图像素过多，无法复制')
+    clipboard.writeImage(image)
+    if (clipboard.readImage().isEmpty()) throw new Error('无法写入系统剪贴板')
+    return size
+  })
   ipcMain.handle('recording:select-area', async (event, sourceId, initialArea) => {
     if (areaPicker) throw new Error('已有区域框选正在进行')
     if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:')) throw new Error('请先选择整块屏幕')
