@@ -3,6 +3,9 @@ const time = document.getElementById('time')
 const primary = document.getElementById('primary')
 const stop = document.getElementById('stop')
 const hide = document.getElementById('hide')
+const bar = document.getElementById('bar')
+const vertical = new URLSearchParams(location.search).get('layout') === 'vertical'
+bar.classList.toggle('vertical', vertical)
 let mode = 'idle'
 
 function render(state) {
@@ -10,10 +13,15 @@ function render(state) {
   const seconds = Math.max(0, Number(state.seconds) || 0)
   time.textContent = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
   status.className = `status ${mode}`
-  primary.textContent = { idle: '开始录制', starting: '正在启动…', recording: '暂停', paused: '继续', saving: '正在保存…' }[mode] || '开始录制'
+  const label = { idle: '开始录制', starting: '正在启动…', recording: '暂停', paused: '继续', saving: '正在保存…' }[mode] || '开始录制'
+  primary.textContent = vertical ? { idle: '开始', starting: '启动', recording: '暂停', paused: '继续', saving: '保存' }[mode] || '开始' : label
+  primary.title = label
+  primary.setAttribute('aria-label', label)
   primary.disabled = mode === 'starting' || mode === 'saving'
   primary.className = mode === 'recording' ? '' : 'primary'
   stop.hidden = mode !== 'recording' && mode !== 'paused'
+  stop.title = '结束并保存'
+  stop.setAttribute('aria-label', '结束并保存')
 }
 
 primary.addEventListener('click', () => {

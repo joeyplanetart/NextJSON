@@ -229,8 +229,9 @@ app.whenReady().then(() => {
     outline.setAlwaysOnTop(true, 'screen-saver')
     outline.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     outline.setIgnoreMouseEvents(true, { forward: true })
+    const { layout, ...controlPosition } = controlBounds(bounds, area, screen.getAllDisplays().filter(display => display.id !== match.display.id).map(display => display.bounds))
     const controls = new BrowserWindow({
-      ...controlBounds(bounds, area), frame: false, transparent: true, alwaysOnTop: true,
+      ...controlPosition, frame: false, transparent: true, alwaysOnTop: true,
       skipTaskbar: true, fullscreenable: false, hasShadow: false, show: false,
       backgroundColor: '#00000000',
       webPreferences: { preload: path.join(__dirname, 'recordingControlsPreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -242,7 +243,7 @@ app.whenReady().then(() => {
     try {
       await Promise.all([
         outline.loadFile(path.join(__dirname, 'recordingOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) }),
-        controls.loadFile(path.join(__dirname, 'recordingControls.html')),
+        controls.loadFile(path.join(__dirname, 'recordingControls.html'), { query: { layout } }),
       ])
       if (outlineVersions.get(owner) !== version || outline.isDestroyed() || controls.isDestroyed()) return false
       controls.webContents.send('recording:control:state', recordingControlStates.get(owner) || { mode: 'idle', seconds: 0 })

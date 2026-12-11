@@ -59,7 +59,7 @@ export default function ScreenRecorderTool({ active, shortcutSignal }: { active:
     } else void bridge.hideRecordingOutline().catch(() => {})
   }, [area, boundaryWanted, active, phase])
 
-  useEffect(() => { window.nextjson?.updateRecordingControls(phase, Math.floor(elapsed / 1000)) }, [phase, Math.floor(elapsed / 1000)])
+  useEffect(() => { window.nextjson?.updateRecordingControls(phase, phase === 'idle' ? 0 : Math.floor(elapsed / 1000)) }, [phase, Math.floor(elapsed / 1000)])
 
   useEffect(() => {
     if (phase !== 'recording' && phase !== 'paused') return
