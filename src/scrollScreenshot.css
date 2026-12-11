@@ -2,7 +2,7 @@
 .scrollshot-heading{margin-bottom:26px}
 .scrollshot-heading h1{margin:10px 0 7px;font-size:27px;color:#f2f5fc}
 .scrollshot-heading p{margin:0;color:#94a4b9;font-size:12px}
-.scrollshot-layout{display:grid;grid-template-columns:minmax(390px,.9fr) minmax(390px,1.1fr);gap:18px;align-items:stretch;width:100%}
+.scrollshot-layout{display:grid;grid-template-columns:minmax(390px,.9fr) minmax(390px,1.1fr);gap:18px;align-items:stretch;width:100%;min-height:clamp(560px,calc(100vh - 260px),1200px)}
 .scrollshot-steps{min-width:0}
 .scrollshot-card{min-width:0;margin-bottom:18px;border:1px solid #374354;border-radius:11px;background:#1a222f;overflow:hidden}
 .scrollshot-card-title{height:50px;display:flex;align-items:center;gap:9px;padding:0 18px;border-bottom:1px solid #344153;color:#e8eef8}
@@ -30,7 +30,7 @@
 .scrollshot-error{border-color:#7e4651;background:#3a2930;color:#ffafb9}
 .scrollshot-note{border-color:#495a76;background:#253147;color:#b6c7e9}
 .scrollshot-warning{color:#ffbf9d!important}
-.scrollshot-result{position:sticky;top:0;display:flex;flex-direction:column;min-height:0;max-height:620px;margin-bottom:0}
+.scrollshot-result{position:sticky;top:0;display:flex;flex-direction:column;min-height:0;height:100%;margin-bottom:0}
 .scrollshot-zoom{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:10px 18px 0;color:#9baec8;font-size:11px}
 .scrollshot-zoom span{margin-right:4px}
 .scrollshot-zoom button,.scrollshot-zoom select{height:29px;border:1px solid #52627b;border-radius:6px;background:#253349;color:#e8eef9;font:inherit}
@@ -48,5 +48,5 @@
 .scrollshot-preview-empty svg{color:#9daeff}
 .scrollshot-preview-footer{min-height:57px;padding:0 18px 18px}
 .scrollshot-preview-footer span{color:#96a7bd;font-size:11px;line-height:1.5}
-@media(max-width:1180px){.scrollshot-layout{grid-template-columns:minmax(0,1fr)}.scrollshot-result{position:static;min-height:420px;max-height:560px}.scrollshot-source-thumb{height:150px}}
+@media(max-width:1180px){.scrollshot-layout{grid-template-columns:minmax(0,1fr);min-height:0}.scrollshot-result{position:static;height:clamp(420px,calc(100vh - 260px),900px)}.scrollshot-source-thumb{height:150px}}
 @media(max-width:900px){.scrollshot-tool{padding:23px}.scrollshot-area-action,.scrollshot-actions{flex-wrap:wrap}}
