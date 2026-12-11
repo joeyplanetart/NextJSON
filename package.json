@@ -12,7 +12,7 @@
     "pack:mac": "bun run build && electron-builder --mac dir",
     "dist:mac": "bun run build && electron-builder --mac dmg",
     "pack:win": "bun run build && electron-builder --win dir --x64",
-    "dist:win": "bun run build && electron-builder --win nsis --x64",
+    "dist:win": "bun run build && electron-builder --win nsis --x64 --publish never",
     "test": "bun test"
   },
   "dependencies": {
