@@ -14,37 +14,50 @@ export function cropPixels(area: Area, width: number, height: number) {
 // distinctive long outline edge in the actual video frame before cropping.
 export function cropInsideOutline(pixels: Uint8ClampedArray, frameWidth: number, frameHeight: number, expected: ReturnType<typeof cropPixels>) {
   const minimumRun = Math.max(40, Math.floor(expected.width * .35))
-  const lines: { y: number; left: number; right: number; length: number }[] = []
+  const maxDashGap = 28
+  const lines: { y: number; left: number; right: number; length: number; density: number }[] = []
   for (let y = 0; y < frameHeight; y++) {
     let start = -1
-    let best = { left: 0, right: 0, length: 0 }
+    let lastRed = -1
+    let redCount = 0
+    let best = { left: 0, right: 0, length: 0, density: 0 }
     for (let x = 0; x <= frameWidth; x++) {
       const index = (y * frameWidth + x) * 4
       const red = x < frameWidth && pixels[index] >= 220 && pixels[index + 1] >= 65 && pixels[index + 1] <= 145 && pixels[index + 2] >= 70 && pixels[index + 2] <= 165 && pixels[index] - pixels[index + 1] >= 100
-      if (red && start < 0) start = x
-      if (!red && start >= 0) {
-        if (x - start > best.length) best = { left: start, right: x, length: x - start }
+      if (red) {
+        if (start < 0) start = x
+        lastRed = x
+        redCount++
+      }
+      if (start >= 0 && (x === frameWidth || (!red && x - lastRed > maxDashGap))) {
+        const length = lastRed - start + 1
+        const density = redCount / length
+        if (length > best.length && density >= .28) best = { left: start, right: lastRed + 1, length, density }
         start = -1
+        lastRed = -1
+        redCount = 0
       }
     }
     if (best.length >= minimumRun) lines.push({ y, ...best })
   }
-  const top = lines.filter(line => Math.abs(line.y - expected.y) <= Math.max(160, frameHeight * .12))
-    .sort((a, b) => Math.abs(a.y - expected.y) - Math.abs(b.y - expected.y) || b.length - a.length)[0]
-  if (!top) return null
   const verticalSamples = 24
-  let verticalHits = 0
-  for (let sample = 1; sample <= verticalSamples; sample++) {
-    const y = Math.min(frameHeight - 1, top.y + Math.round(expected.height * sample / (verticalSamples + 1)))
-    for (let x = Math.max(0, top.left - 4); x <= Math.min(frameWidth - 1, top.left + 4); x++) {
-      const index = (y * frameWidth + x) * 4
-      if (pixels[index] >= 220 && pixels[index + 1] >= 65 && pixels[index + 1] <= 145 && pixels[index + 2] >= 70 && pixels[index + 2] <= 165) { verticalHits++; break }
-    }
-  }
-  if (verticalHits < verticalSamples / 3) return null
-  const bottom = lines.filter(line => line.y > top.y + expected.height * .5 && Math.abs(line.left - top.left) < 12 && Math.abs(line.right - top.right) < 12)
+  const top = lines.filter(line => Math.abs(line.y - expected.y) <= Math.max(160, frameHeight * .12))
+    .sort((a, b) => Math.abs(a.y - expected.y) - Math.abs(b.y - expected.y) || b.length - a.length)
+    .find(line => {
+      let verticalHits = 0
+      for (let sample = 1; sample <= verticalSamples; sample++) {
+        const y = Math.min(frameHeight - 1, line.y + Math.round(expected.height * sample / (verticalSamples + 1)))
+        for (let x = Math.max(0, line.left - maxDashGap); x <= Math.min(frameWidth - 1, line.left + 4); x++) {
+          const index = (y * frameWidth + x) * 4
+          if (pixels[index] >= 220 && pixels[index + 1] >= 65 && pixels[index + 1] <= 145 && pixels[index + 2] >= 70 && pixels[index + 2] <= 165) { verticalHits++; break }
+        }
+      }
+      return verticalHits >= verticalSamples / 3
+    })
+  if (!top) return null
+  const bottom = lines.filter(line => line.y > top.y + expected.height * .5 && Math.abs(line.left - top.left) < maxDashGap && Math.abs(line.right - top.right) < maxDashGap)
     .sort((a, b) => Math.abs(a.y - (top.y + expected.height)) - Math.abs(b.y - (top.y + expected.height)))[0]
-  const inset = 6
+  const inset = top.density < .75 ? 16 : 6
   const x = top.left + inset
   const y = top.y + inset
   const width = top.right - top.left - inset * 2

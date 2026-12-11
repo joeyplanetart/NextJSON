@@ -28,6 +28,23 @@ test('crops inside a captured outline even when the screen frame is padded', () 
   expect(cropInsideOutline(pixels, width, height, expected)).toEqual({ x: 56, y: 76, width: 189, height: 138, outputWidth: 188, outputHeight: 138 })
 })
 
+test('finds a dashed outline and keeps its red pixels out of the video crop', () => {
+  const width = 400
+  const height = 300
+  const pixels = new Uint8ClampedArray(width * height * 4)
+  const mark = (x: number, y: number) => pixels.set([255, 93, 104, 255], (y * width + x) * 4)
+  for (let y = 70; y <= 220; y++) for (let x = 50; x <= 250; x++) {
+    if (((y <= 72 || y >= 218) && (x - 50) % 16 < 8) || ((x <= 52 || x >= 248) && (y - 70) % 16 < 8)) mark(x, y)
+  }
+  const expected = cropPixels({ x: .05, y: .07, width: .5, height: .5 }, width, height)
+  const rect = cropInsideOutline(pixels, width, height, expected)
+  expect(rect).not.toBeNull()
+  expect(rect!.x).toBeGreaterThan(52)
+  expect(rect!.y).toBeGreaterThan(72)
+  expect(rect!.x + rect!.width).toBeLessThan(248)
+  expect(rect!.y + rect!.height).toBeLessThan(218)
+})
+
 test('leaves the geometric crop in use when no outline is captured', () => {
   const expected = cropPixels({ x: .1, y: .1, width: .5, height: .5 }, 400, 300)
   expect(cropInsideOutline(new Uint8ClampedArray(400 * 300 * 4), 400, 300, expected)).toBeNull()
