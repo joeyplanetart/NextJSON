@@ -15,6 +15,8 @@ interface Window {
     copyScrollshot: (bytes: Uint8Array) => Promise<{ width: number; height: number }>
     markScrollshotAccepted: (count: number) => void
     onScrollshotShortcut: (callback: () => void) => () => void
+    updateScrollshotControls: (capturing: boolean, count: number, busy: boolean) => void
+    onScrollshotControlAction: (callback: (action: 'start' | 'capture' | 'finish' | 'close') => void) => () => void
     recordingSources: () => Promise<{ permission: string; sources: RecordingSource[] }>
     recordingShortcutStatus: () => Promise<boolean>
     onRecordingShortcut: (callback: () => void) => () => void

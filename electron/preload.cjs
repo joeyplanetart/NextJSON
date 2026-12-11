@@ -18,6 +18,12 @@ contextBridge.exposeInMainWorld('nextjson', {
     ipcRenderer.on('scrollshot:capture-shortcut', listener)
     return () => ipcRenderer.removeListener('scrollshot:capture-shortcut', listener)
   },
+  updateScrollshotControls: (capturing, count, busy) => ipcRenderer.send('scrollshot:control:state', { capturing, count, busy }),
+  onScrollshotControlAction: callback => {
+    const listener = (_event, action) => callback(action)
+    ipcRenderer.on('scrollshot:control:action', listener)
+    return () => ipcRenderer.removeListener('scrollshot:control:action', listener)
+  },
   recordingSources: () => ipcRenderer.invoke('recording:sources'),
   recordingShortcutStatus: () => ipcRenderer.invoke('recording:shortcut-status'),
   onRecordingShortcut: callback => {

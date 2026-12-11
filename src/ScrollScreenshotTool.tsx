@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, Copy, ImageDown, Monitor, MousePointer2, RefreshCw, Scissors, Square } from 'lucide-react'
+import { Check, Copy, ImageDown, Monitor, MousePointer2, RefreshCw, Scissors, Square, X } from 'lucide-react'
 import { findScrollOverlap, type ScrollFrame } from './scrollStitch'
 import './scrollScreenshot.css'
 
@@ -69,6 +69,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   useEffect(() => { if (active) void refresh() }, [active, refresh])
   useEffect(() => { if (!active && !sessionRef.current) void window.nextjson?.hideScrollshotOutline() }, [active])
   useEffect(() => () => { if (resultRef.current) URL.revokeObjectURL(resultRef.current) }, [])
+  useEffect(() => { window.nextjson?.updateScrollshotControls(capturing, count, busy) }, [capturing, count, busy])
 
   const capture = useCallback(async () => {
     const bridge = window.nextjson
@@ -112,7 +113,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   }
 
   const start = async () => {
-    if (!window.nextjson || !selectionRef.current) return
+    if (!window.nextjson || !selectionRef.current || sessionRef.current) return
     setError(''); setStatus('正在准备首段截图…'); framesRef.current = []; setCount(0)
     if (resultRef.current) URL.revokeObjectURL(resultRef.current)
     resultRef.current = null; setResult(null)
@@ -120,12 +121,12 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
       await window.nextjson.showScrollshotOutline(selectionRef.current.sourceId, selectionRef.current.rect)
       await window.nextjson.startScrollshot()
       sessionRef.current = true; setCapturing(true)
-      setStatus('已开始采集。切换到目标页面顶部，按 ⌘⇧8 截取第一段')
+      setStatus('已开始采集。目标页面位于选区内时，点击选区边上的“截取”或按 ⌘⇧8')
     } catch (cause) { sessionRef.current = false; setCapturing(false); setError(cause instanceof Error ? cause.message : '无法开始截图') }
   }
 
   const finish = async () => {
-    if (!window.nextjson) return
+    if (!window.nextjson || !sessionRef.current || !framesRef.current.length || busyRef.current) return
     sessionRef.current = false; setCapturing(false)
     await window.nextjson.stopScrollshot()
     try {
@@ -145,6 +146,23 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
     window.nextjson?.markScrollshotAccepted(next)
     setCount(next); setError(''); setStatus(next ? `已移除上一段，当前保留 ${next} 段` : '已移除全部画面，按 ⌘⇧8 重新截取首段')
   }
+
+  const closeSelection = async () => {
+    if (!window.nextjson || busyRef.current) return
+    if (sessionRef.current) await window.nextjson.stopScrollshot()
+    else await window.nextjson.hideScrollshotOutline()
+    sessionRef.current = false; setCapturing(false)
+    selectionRef.current = null; setSelection(null)
+    framesRef.current = []; setCount(0)
+    setError(''); setStatus('选区已关闭')
+  }
+
+  useEffect(() => window.nextjson?.onScrollshotControlAction(action => {
+    if (action === 'start') void start()
+    else if (action === 'capture') void capture()
+    else if (action === 'finish') void finish()
+    else if (action === 'close') void closeSelection()
+  }), [capture, start, finish, closeSelection])
 
   const copy = async () => {
     if (!result || !window.nextjson) return
@@ -175,9 +193,9 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
             {permission !== 'granted' && <p className="scrollshot-warning">需要在 macOS“屏幕录制”权限中允许 NextJSON，授权后可能需要重启应用。</p>}
             <div className="scrollshot-source-grid">{sources.map(source => <button className={`scrollshot-source ${sourceId === source.id ? 'selected' : ''}`} key={source.id} disabled={capturing} onClick={() => selectSource(source.id)}><span className="scrollshot-source-thumb">{source.thumbnail ? <img src={source.thumbnail} alt={`${source.name} 预览`} /> : <Monitor size={30} />}</span><span className="scrollshot-source-name"><Monitor size={14} />{source.name}{sourceId === source.id && <Check size={15} />}</span></button>)}</div>
             {!sources.length && <p>未找到屏幕，请检查屏幕录制权限后刷新。</p>}
-            <div className="scrollshot-area-action"><button className="scrollshot-primary" disabled={!sourceId || capturing} onClick={() => void chooseArea()}><Scissors size={15} />{selection ? '调整选区' : '框选区域'}</button><span>{selection ? `已选 ${Math.round(selection.rect.width * 100)}% × ${Math.round(selection.rect.height * 100)}% · 桌面青色虚线标示范围` : '可在任一显示器框选，拖动边缘继续调整'}</span></div>
+            <div className="scrollshot-area-action"><button className="scrollshot-primary" disabled={!sourceId || capturing} onClick={() => void chooseArea()}><Scissors size={15} />{selection ? '调整选区' : '框选区域'}</button>{selection && <button disabled={busy} onClick={() => void closeSelection()}><X size={15} />关闭选区</button>}<span>{selection ? `已选 ${Math.round(selection.rect.width * 100)}% × ${Math.round(selection.rect.height * 100)}% · 桌面青色虚线标示范围` : '可在任一显示器框选，拖动边缘继续调整'}</span></div>
           </section>
-          <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用最小化，桌面青色虚线会保留。切到页面顶部按 <kbd>⌘⇧8</kbd> 截取首段；向下滚动约半屏，再按一次采集下一段。边框在每次采集时会短暂隐藏。完成后回到 NextJSON。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />完成拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => { void window.nextjson?.stopScrollshot(); sessionRef.current = false; setCapturing(false); setStatus('已取消采集') }}>取消</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
+          <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用保持当前状态。请将目标页面放在选区内，点击边上的“截取”或按 <kbd>⌘⇧8</kbd> 截取首段；向下滚动约半个选区高度后再截取。边框和操作条在截图时会短暂隐藏。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />完成拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => void closeSelection()}>取消并关闭</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
           {status && <div className="scrollshot-status"><Check size={16} />{status}</div>}{error && <div className="scrollshot-error" role="alert">{error}</div>}
         </div>
         <section className="scrollshot-card scrollshot-result"><div className="scrollshot-card-title"><ImageDown size={18} /><strong>{result ? '长图预览' : '采集范围预览'}</strong><span>{result ? `${result.width} × ${result.height} · ${(result.blob.size / 1024 / 1024).toFixed(1)} MB` : selection ? selectedSource?.name : '等待框选'}</span></div>

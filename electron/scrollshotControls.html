@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#eaf5ff}
+.bar{display:flex;flex-direction:column;gap:5px;width:100%;height:100%;padding:6px;border:1px solid #6bbccf;border-radius:9px;background:#132333f2;box-shadow:0 7px 20px #0008}
+button{flex:1;min-height:0;width:100%;padding:0 3px;border:1px solid #537386;border-radius:5px;background:#284254;color:#eff9ff;font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:#3c6577}button:disabled{opacity:.48;cursor:default}
+#primary{background:#47778a;border-color:#6dacc0}#capture{background:#5f78d8;border-color:#91a5ff}#close{background:#394454;border-color:#718096}
+</style></head><body><div class="bar"><button id="primary" title="开始采集">开始采集</button><button id="capture" title="截取当前段，快捷键 ⌘⇧8">截取</button><button id="finish" title="完成并拼接长图">完成拼接</button><button id="close" title="关闭选区及操作条">关闭选区</button></div><script src="./scrollshotControls.js"></script></body></html>

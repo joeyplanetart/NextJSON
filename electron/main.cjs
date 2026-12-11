@@ -24,6 +24,8 @@ const recordingStore = createRecordingStore(() => app.getPath('downloads'))
 const selectedCaptureSources = new Map()
 const recordingOutlines = new Map()
 const scrollshotOutlines = new Map()
+const scrollshotOutlineVersions = new Map()
+const scrollshotControlStates = new Map()
 const outlineVersions = new Map()
 const recordingControlStates = new Map()
 const recordingPreview = createRecordingPreview()
@@ -41,13 +43,27 @@ function stopScrollshot(owner) {
   scrollshotOwner = null
   globalShortcut.unregister(SCROLLSHOT_SHORTCUT)
   app.dock?.setBadge('')
+  scrollshotControlStates.set(owner, { capturing: false, count: 0, busy: false })
   hideScrollshotOutline(owner)
 }
 
 function hideScrollshotOutline(owner) {
+  scrollshotOutlineVersions.set(owner, (scrollshotOutlineVersions.get(owner) || 0) + 1)
   const current = scrollshotOutlines.get(owner)
   scrollshotOutlines.delete(owner)
   if (current && !current.window.isDestroyed()) current.window.close()
+  if (current?.controls && !current.controls.isDestroyed()) current.controls.close()
+}
+
+function scrollshotControlBounds(display, area, workArea) {
+  const left = display.x + area.x * display.width
+  const top = display.y + area.y * display.height
+  const right = display.x + (area.x + area.width) * display.width
+  const width = 108, height = 142, gap = 9, margin = 5
+  let x = Math.round(right + gap)
+  if (x + width > workArea.x + workArea.width - margin) x = Math.round(left - width - gap)
+  if (x < workArea.x + margin) x = Math.round(Math.min(workArea.x + workArea.width - width - margin, right - width - 12))
+  return { x, y: Math.round(Math.max(workArea.y + margin, Math.min(workArea.y + workArea.height - height - margin, top))), width, height }
 }
 
 function closeAreaPicker(result = null) {
@@ -133,7 +149,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.on('closed', () => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); scrollshotControlStates.delete(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -150,7 +166,7 @@ app.whenReady().then(() => {
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
-    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item) && ![...scrollshotOutlines.values()].some(outline => outline.window === item))
+    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item) && ![...scrollshotOutlines.values()].some(outline => outline.window === item || outline.controls === item))
     if (!win) return
     if (win.isMinimized()) win.restore()
     if (!win.isVisible()) win.show()
@@ -196,7 +212,6 @@ app.whenReady().then(() => {
       BrowserWindow.getAllWindows().find(win => win.webContents.id === scrollshotOwner)?.webContents.send('scrollshot:capture-shortcut')
     })) throw new Error('⌘⇧8 已被其他应用占用，无法开始采集')
     scrollshotOwner = event.sender.id
-    BrowserWindow.fromWebContents(event.sender)?.minimize()
     return true
   })
   ipcMain.handle('scrollshot:outline:show', async (event, sourceId, area) => {
@@ -204,9 +219,11 @@ app.whenReady().then(() => {
     const owner = event.sender.id
     const key = `${sourceId}:${area.x}:${area.y}:${area.width}:${area.height}`
     const existing = scrollshotOutlines.get(owner)
-    if (existing?.key === key && !existing.window.isDestroyed()) { existing.window.showInactive(); return true }
+    if (existing?.key === key && !existing.window.isDestroyed() && !existing.controls.isDestroyed()) { existing.window.showInactive(); existing.controls.showInactive(); return true }
     hideScrollshotOutline(owner)
+    const version = scrollshotOutlineVersions.get(owner)
     const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+    if (scrollshotOutlineVersions.get(owner) !== version) return false
     const match = matchDisplaySources(screen.getAllDisplays(), sources).find(item => item.source.id === sourceId)
     if (!match) throw new Error('无法定位截图屏幕，请重新框选')
     const bounds = match.display.bounds
@@ -219,25 +236,59 @@ app.whenReady().then(() => {
     overlay.setAlwaysOnTop(true, 'screen-saver')
     overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     overlay.setIgnoreMouseEvents(true, { forward: true })
-    scrollshotOutlines.set(owner, { window: overlay, key })
-    overlay.on('closed', () => { if (scrollshotOutlines.get(owner)?.window === overlay) scrollshotOutlines.delete(owner) })
+    const controls = new BrowserWindow({
+      ...scrollshotControlBounds(bounds, area, match.display.workArea),
+      frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true,
+      fullscreenable: false, hasShadow: false, backgroundColor: '#00000000', show: false,
+      webPreferences: { preload: path.join(__dirname, 'scrollshotControlsPreload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    })
+    controls.setAlwaysOnTop(true, 'screen-saver')
+    controls.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    scrollshotOutlines.set(owner, { window: overlay, controls, key })
+    overlay.on('closed', () => { if (scrollshotOutlines.get(owner)?.window === overlay) hideScrollshotOutline(owner) })
+    controls.on('closed', () => { if (scrollshotOutlines.get(owner)?.controls === controls) hideScrollshotOutline(owner) })
     try {
-      await overlay.loadFile(path.join(__dirname, 'scrollshotOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) })
-      if (!overlay.isDestroyed()) overlay.showInactive()
-      return true
-    } catch (cause) { hideScrollshotOutline(owner); throw cause }
+      await Promise.all([
+        overlay.loadFile(path.join(__dirname, 'scrollshotOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) }),
+        controls.loadFile(path.join(__dirname, 'scrollshotControls.html')),
+      ])
+      if (scrollshotOutlineVersions.get(owner) === version && !overlay.isDestroyed() && !controls.isDestroyed()) {
+        controls.webContents.send('scrollshot:control:state', scrollshotControlStates.get(owner) || { capturing: false, count: 0, busy: false })
+        overlay.showInactive()
+        controls.showInactive()
+      }
+      return scrollshotOutlineVersions.get(owner) === version
+    } catch (cause) { if (scrollshotOutlines.get(owner)?.window === overlay) hideScrollshotOutline(owner); throw cause }
   })
   ipcMain.handle('scrollshot:outline:hide', event => { hideScrollshotOutline(event.sender.id); return true })
-  ipcMain.handle('scrollshot:stop', event => { stopScrollshot(event.sender.id); hideScrollshotOutline(event.sender.id); const win = BrowserWindow.fromWebContents(event.sender); if (win?.isMinimized()) win.restore(); return true })
+  ipcMain.handle('scrollshot:stop', event => { stopScrollshot(event.sender.id); hideScrollshotOutline(event.sender.id); return true })
+  ipcMain.on('scrollshot:control:state', (event, state) => {
+    if (!state || typeof state.capturing !== 'boolean' || typeof state.busy !== 'boolean' || !Number.isSafeInteger(state.count) || state.count < 0 || state.count > 20) return
+    scrollshotControlStates.set(event.sender.id, state)
+    const controls = scrollshotOutlines.get(event.sender.id)?.controls
+    if (controls && !controls.isDestroyed() && !controls.webContents.isLoading()) controls.webContents.send('scrollshot:control:state', state)
+  })
+  ipcMain.on('scrollshot:control:action', (event, action) => {
+    const entry = [...scrollshotOutlines.entries()].find(([, value]) => value.controls?.webContents === event.sender)
+    if (!entry || !['start', 'capture', 'finish', 'close'].includes(action)) return
+    const [owner] = entry
+    const state = scrollshotControlStates.get(owner) || { capturing: false, count: 0, busy: false }
+    if (state.busy || (action === 'start' && state.capturing) || (action === 'capture' && !state.capturing) || (action === 'finish' && (!state.capturing || !state.count))) return
+    if (action === 'close') hideScrollshotOutline(owner)
+    BrowserWindow.getAllWindows().find(win => win.webContents.id === owner)?.webContents.send('scrollshot:control:action', action)
+  })
   ipcMain.on('scrollshot:accepted', (event, count) => {
     if (scrollshotOwner === event.sender.id && Number.isSafeInteger(count) && count >= 0 && count <= 20) app.dock?.setBadge(count ? String(count) : '')
   })
   ipcMain.handle('scrollshot:capture', async (event, sourceId, area) => {
     if (scrollshotOwner !== event.sender.id) throw new Error('请先开始滚动截图')
     if (typeof sourceId !== 'string' || !sourceId.startsWith('screen:') || !validRecordingArea(area)) throw new Error('截图区域无效')
-    const outline = scrollshotOutlines.get(event.sender.id)?.window
+    const outlineEntry = scrollshotOutlines.get(event.sender.id)
+    const outline = outlineEntry?.window
+    const controls = outlineEntry?.controls
     if (outline && !outline.isDestroyed()) {
       outline.hide()
+      if (controls && !controls.isDestroyed()) controls.hide()
       await new Promise(resolve => setTimeout(resolve, 150))
     }
     try {
@@ -258,6 +309,7 @@ app.whenReady().then(() => {
       return image.crop({ x, y, width, height }).toPNG()
     } finally {
       if (scrollshotOwner === event.sender.id && outline && !outline.isDestroyed()) outline.showInactive()
+      if (scrollshotOwner === event.sender.id && controls && !controls.isDestroyed()) controls.showInactive()
     }
   })
   ipcMain.handle('scrollshot:copy', (_event, bytes) => {
