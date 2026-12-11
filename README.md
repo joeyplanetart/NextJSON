@@ -1,6 +1,33 @@
 # NextJSON
 
-使用 Bun、React、CodeMirror 和 Electron 构建的 macOS 工具集，包含数据查看、JSONPath 提取、图片格式转换、颜色选择器、二维码生成、手机互传、屏幕录制、时间戳转换、Cron 表达式生成、随机测试数据、文件比对、IP 信息查询、URL 编码与解码、正则表达式、cURL 转代码、HAR 分析和接口测试。
+面向 QA 和测试开发的 macOS 工具集，使用 Bun、React 和 Electron 构建。在同一个应用中查看与转换数据、分析请求、准备测试数据、处理图片和录屏。
+
+**常用入口：** JSON / YAML / XML 查看与转换 · JSONPath 提取 · 文件比对 · cURL 转代码 · HAR 分析与接口测试 · 二维码生成 · 手机互传 · 屏幕录制
+
+## 界面预览
+
+### 数据查看与转换
+
+源码编辑器和可折叠树状视图并排显示，支持搜索、语法高亮、格式校验及 JSON、YAML、XML 相互转换。
+
+[![NextJSON 数据查看界面，左侧源码编辑器，右侧树状视图](docs/screenshots/data-viewer.png)](docs/screenshots/data-viewer.png)
+
+| 图片格式转换 | HAR 分析与接口测试 |
+| --- | --- |
+| [![PNG 图片转换为 WebP，展示原图、设置与结果](docs/screenshots/image-converter.png)](docs/screenshots/image-converter.png) | [![示例 HAR 请求列表、状态统计与响应内容](docs/screenshots/har-analysis.png)](docs/screenshots/har-analysis.png) |
+| 预览原图和输出结果，调整格式与质量。 | 筛选失败和慢请求，查看响应并准备重放。 |
+
+| JSONPath 提取 | 文件比对 |
+| --- | --- |
+| [![JSONPath 表达式与三个匹配结果](docs/screenshots/jsonpath.png)](docs/screenshots/jsonpath.png) | [![两份 JSON 的修改内容并排高亮](docs/screenshots/file-diff.png)](docs/screenshots/file-diff.png) |
+| 输入表达式，查看匹配路径和值。 | 按行或结构比对文本，突出修改部分。 |
+
+| 二维码生成 | cURL 转代码 |
+| --- | --- |
+| [![示例网址生成的二维码与最近记录](docs/screenshots/qr-code.png)](docs/screenshots/qr-code.png) | [![cURL 请求转换为高亮的 Python 请求脚本](docs/screenshots/curl-converter.png)](docs/screenshots/curl-converter.png) |
+| 生成 PNG 二维码，保留最近 5 条内容。 | 将浏览器复制的 cURL 转为多种语言的请求脚本。 |
+
+以上截图使用应用内置示例或 `example.com` 测试数据；点击图片可查看原尺寸。
 
 ## 功能
 
