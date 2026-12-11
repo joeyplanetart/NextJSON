@@ -57,6 +57,15 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   const framesRef = useRef<CapturedFrame[]>([])
   const resultRef = useRef<string | null>(null)
 
+  const clearPreviousCapture = () => {
+    framesRef.current = []
+    setCount(0)
+    if (resultRef.current) URL.revokeObjectURL(resultRef.current)
+    resultRef.current = null
+    setResult(null)
+    window.nextjson?.updateScrollshotControls(false, 0, false)
+  }
+
   const refresh = useCallback(async () => {
     if (!window.nextjson) return
     try {
@@ -105,6 +114,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
       await window.nextjson.hideScrollshotOutline()
       const next = await window.nextjson.selectRecordingArea(sourceId, selection?.sourceId === sourceId ? selection.rect : undefined)
       if (next) {
+        clearPreviousCapture()
         await window.nextjson.showScrollshotOutline(next.sourceId, next.rect)
         setSelection(next); selectionRef.current = next; setSourceId(next.sourceId)
         setStatus('选区已确定。桌面上的青色虚线标出采集范围')
@@ -114,9 +124,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
 
   const start = async () => {
     if (!window.nextjson || !selectionRef.current || sessionRef.current) return
-    setError(''); setStatus('正在准备首段截图…'); framesRef.current = []; setCount(0)
-    if (resultRef.current) URL.revokeObjectURL(resultRef.current)
-    resultRef.current = null; setResult(null)
+    setError(''); setStatus('正在准备首段截图…'); clearPreviousCapture()
     try {
       await window.nextjson.showScrollshotOutline(selectionRef.current.sourceId, selectionRef.current.rect)
       await window.nextjson.startScrollshot()
@@ -129,6 +137,8 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
     if (!window.nextjson || !sessionRef.current || !framesRef.current.length || busyRef.current) return
     sessionRef.current = false; setCapturing(false)
     await window.nextjson.stopScrollshot()
+    setCount(0)
+    window.nextjson.updateScrollshotControls(false, 0, false)
     try {
       const image = await compose(framesRef.current)
       const url = URL.createObjectURL(image.blob)
@@ -180,6 +190,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   const selectedSource = sources.find(source => source.id === (selection?.sourceId || sourceId))
   const selectSource = (next: string) => {
     void window.nextjson?.hideScrollshotOutline()
+    clearPreviousCapture()
     setSourceId(next); setSelection(null); selectionRef.current = null
     setStatus('已切换屏幕，请重新框选截图区域')
   }
