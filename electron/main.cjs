@@ -229,7 +229,7 @@ app.whenReady().then(() => {
     outline.setAlwaysOnTop(true, 'screen-saver')
     outline.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     outline.setIgnoreMouseEvents(true, { forward: true })
-    const { layout, ...controlPosition } = controlBounds(bounds, area, screen.getAllDisplays().filter(display => display.id !== match.display.id).map(display => display.bounds))
+    const { layout, ...controlPosition } = controlBounds(bounds, area, screen.getAllDisplays().filter(display => display.id !== match.display.id).map(display => display.workArea), match.display.workArea)
     const controls = new BrowserWindow({
       ...controlPosition, frame: false, transparent: true, alwaysOnTop: true,
       skipTaskbar: true, fullscreenable: false, hasShadow: false, show: false,
