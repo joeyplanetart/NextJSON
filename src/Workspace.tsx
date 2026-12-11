@@ -6,7 +6,6 @@ import TimestampTool from './TimestampTool'
 import CronTool from './CronTool'
 import FileDiff from './FileDiff'
 import QrCodeTool from './QrCodeTool'
-import CompanySitesTool from './CompanySitesTool'
 import CurlConverterTool from './CurlConverterTool'
 import MobileTransferTool from './MobileTransferTool'
 import HttpInspectorTool from './HttpInspectorTool'
@@ -18,7 +17,7 @@ import JsonPathTool from './JsonPathTool'
 import IpInfoTool from './IpInfoTool'
 import ScreenRecorderTool from './ScreenRecorderTool'
 
-type Tool = 'data' | 'jsonpath' | 'image' | 'qrcode' | 'transfer' | 'screenrecord' | 'timestamp' | 'cron' | 'diff' | 'sites' | 'curl' | 'http' | 'regex' | 'color' | 'uuid' | 'shipping' | 'url' | 'ip'
+type Tool = 'data' | 'jsonpath' | 'image' | 'qrcode' | 'transfer' | 'screenrecord' | 'timestamp' | 'cron' | 'diff' | 'curl' | 'http' | 'regex' | 'color' | 'uuid' | 'shipping' | 'url' | 'ip'
 
 export default function Workspace() {
   const [activeTool, setActiveTool] = useState<Tool>('data')
@@ -38,13 +37,12 @@ export default function Workspace() {
       <div className="sidebar-group"><div className="sidebar-group-label">图片工具</div><button className={`sidebar-item ${activeTool === 'image' ? 'active' : ''}`} onClick={() => setActiveTool('image')}><Image size={17} /><span>格式转换</span>{activeTool === 'image' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'color' ? 'active' : ''}`} onClick={() => setActiveTool('color')}><Pipette size={17} /><span>颜色选择器</span>{activeTool === 'color' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'qrcode' ? 'active' : ''}`} onClick={() => setActiveTool('qrcode')}><QrCode size={17} /><span>二维码生成</span>{activeTool === 'qrcode' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'transfer' ? 'active' : ''}`} onClick={() => setActiveTool('transfer')}><Smartphone size={17} /><span>手机互传</span>{activeTool === 'transfer' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'screenrecord' ? 'active' : ''}`} onClick={() => setActiveTool('screenrecord')}><Video size={17} /><span>屏幕录制</span>{activeTool === 'screenrecord' && <ChevronRight size={14} />}</button></div>
       <div className="sidebar-group"><div className="sidebar-group-label">时间工具</div><button className={`sidebar-item ${activeTool === 'timestamp' ? 'active' : ''}`} onClick={() => setActiveTool('timestamp')}><Clock3 size={17} /><span>时间戳转换</span>{activeTool === 'timestamp' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'cron' ? 'active' : ''}`} onClick={() => setActiveTool('cron')}><CalendarClock size={17} /><span>Cron 表达式</span>{activeTool === 'cron' && <ChevronRight size={14} />}</button></div>
       <div className="sidebar-group"><div className="sidebar-group-label">文件工具</div><button className={`sidebar-item ${activeTool === 'diff' ? 'active' : ''}`} onClick={() => setActiveTool('diff')}><FileDiffIcon size={17} /><span>文件比对</span>{activeTool === 'diff' && <ChevronRight size={14} />}</button></div>
-      <div className="sidebar-group"><div className="sidebar-group-label">站点工具</div><button className={`sidebar-item ${activeTool === 'sites' ? 'active' : ''}`} onClick={() => setActiveTool('sites')}><Globe2 size={17} /><span>公司站点</span>{activeTool === 'sites' && <ChevronRight size={14} />}</button></div>
       <div className="sidebar-group"><div className="sidebar-group-label">测试数据</div><button className={`sidebar-item ${activeTool === 'uuid' ? 'active' : ''}`} onClick={() => setActiveTool('uuid')}><Dices size={17} /><span>UUID 生成</span>{activeTool === 'uuid' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'shipping' ? 'active' : ''}`} onClick={() => setActiveTool('shipping')}><MapPin size={17} /><span>收货地址生成</span>{activeTool === 'shipping' && <ChevronRight size={14} />}</button></div>
       <div className="sidebar-group"><div className="sidebar-group-label">开发工具</div><button className={`sidebar-item ${activeTool === 'ip' ? 'active' : ''}`} onClick={() => setActiveTool('ip')}><Globe2 size={17} /><span>IP 信息查询</span>{activeTool === 'ip' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'url' ? 'active' : ''}`} onClick={() => setActiveTool('url')}><Link2 size={17} /><span>URL 编码与解码</span>{activeTool === 'url' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'regex' ? 'active' : ''}`} onClick={() => setActiveTool('regex')}><Regex size={17} /><span>正则表达式</span>{activeTool === 'regex' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'curl' ? 'active' : ''}`} onClick={() => setActiveTool('curl')}><Code2 size={17} /><span>cURL 转代码</span>{activeTool === 'curl' && <ChevronRight size={14} />}</button><button className={`sidebar-item ${activeTool === 'http' ? 'active' : ''}`} onClick={() => setActiveTool('http')}><Network size={17} /><span>HAR · 接口测试</span>{activeTool === 'http' && <ChevronRight size={14} />}</button></div>
       <div className="sidebar-bottom"><Layers3 size={15} /><span>更多工具即将加入</span></div>
     </aside>
     <div className="app-main">
-      <header className="topbar"><div className="topbar-page"><span className="topbar-dot" />{{ data: '数据查看与转换', jsonpath: 'JSONPath 提取', image: '图片格式转换', color: '颜色选择器', qrcode: '二维码生成', transfer: '手机互传', screenrecord: '屏幕录制', timestamp: '时间戳转换', cron: 'Cron 表达式', uuid: 'UUID 生成', shipping: '收货地址生成', diff: '文件比对', sites: '公司站点', regex: '正则表达式', url: 'URL 编码与解码', ip: 'IP 信息查询', curl: 'cURL 转代码', http: 'HAR 分析与接口测试' }[activeTool]}<span className="topbar-separator">/</span><span className="topbar-file">NextJSON 工具集</span></div><div className="topbar-actions">{(activeTool === 'data' || activeTool === 'image' || activeTool === 'diff') && <span className="shortcut-hint">⌘ O 打开文件</span>}</div></header>
+      <header className="topbar"><div className="topbar-page"><span className="topbar-dot" />{{ data: '数据查看与转换', jsonpath: 'JSONPath 提取', image: '图片格式转换', color: '颜色选择器', qrcode: '二维码生成', transfer: '手机互传', screenrecord: '屏幕录制', timestamp: '时间戳转换', cron: 'Cron 表达式', uuid: 'UUID 生成', shipping: '收货地址生成', diff: '文件比对', regex: '正则表达式', url: 'URL 编码与解码', ip: 'IP 信息查询', curl: 'cURL 转代码', http: 'HAR 分析与接口测试' }[activeTool]}<span className="topbar-separator">/</span><span className="topbar-file">NextJSON 工具集</span></div><div className="topbar-actions">{(activeTool === 'data' || activeTool === 'image' || activeTool === 'diff') && <span className="shortcut-hint">⌘ O 打开文件</span>}</div></header>
       <div className="tool-surface" hidden={activeTool !== 'data'}><DataTool active={activeTool === 'data'} /></div>
       <div className="tool-surface" hidden={activeTool !== 'jsonpath'}><JsonPathTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'image'}><ImageConverter active={activeTool === 'image'} /></div>
@@ -57,7 +55,6 @@ export default function Workspace() {
       <div className="tool-surface" hidden={activeTool !== 'uuid'}><TestDataTool kind="uuid" /></div>
       <div className="tool-surface" hidden={activeTool !== 'shipping'}><TestDataTool kind="shipping" /></div>
       <div className="tool-surface" hidden={activeTool !== 'diff'}><FileDiff active={activeTool === 'diff'} /></div>
-      <div className="tool-surface" hidden={activeTool !== 'sites'}><CompanySitesTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'curl'}><CurlConverterTool onReplay={source => { setCurlSeed({ text: source, id: Date.now() }); setActiveTool('http') }} /></div>
       <div className="tool-surface" hidden={activeTool !== 'regex'}><RegexTool /></div>
       <div className="tool-surface" hidden={activeTool !== 'url'}><UrlCodecTool /></div>
