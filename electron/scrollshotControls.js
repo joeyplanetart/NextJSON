@@ -10,7 +10,8 @@ function render(state) {
   finish.disabled = !capturing || !count || busy
   close.disabled = busy
   capture.textContent = count ? `截取第 ${count + 1} 段` : '截取首段'
-  finish.textContent = count ? `拼接 ${count} 段` : '完成拼接'
+  finish.textContent = '开始拼接'
+  finish.title = count ? `拼接已截取的 ${count} 段` : '截取至少一段后可拼接'
 }
 
 primary.addEventListener('click', () => window.scrollshotControls.action('start'))

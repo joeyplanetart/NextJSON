@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, Copy, ImageDown, Monitor, MousePointer2, RefreshCw, Scissors, Square, X } from 'lucide-react'
+import { Check, Copy, ImageDown, Minus, Monitor, MousePointer2, Plus, RefreshCw, Scissors, Square, X } from 'lucide-react'
 import { findScrollOverlap, type ScrollFrame } from './scrollStitch'
 import './scrollScreenshot.css'
 
@@ -7,6 +7,7 @@ type CapturedFrame = ScrollFrame & { image: ImageData; overlap: number }
 type Selection = { sourceId: string; rect: RecordingArea }
 const maxHeight = 18_000
 const maxPixels = 75_000_000
+const zoomLevels = [25, 50, 75, 100, 125, 150, 200, 300, 400]
 
 async function readFrame(bytes: Uint8Array): Promise<CapturedFrame> {
   const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }))
@@ -61,7 +62,7 @@ async function composePreview(frames: CapturedFrame[]) {
     position += frame.height - skip
   }
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('无法生成长图预览')), 'image/png'))
-  return { blob, width, height }
+  return { blob, width, height, rasterWidth: canvas.width, rasterHeight: canvas.height }
 }
 
 export default function ScrollScreenshotTool({ active }: { active: boolean }) {
@@ -72,7 +73,8 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   const [capturing, setCapturing] = useState(false)
   const [count, setCount] = useState(0)
   const [result, setResult] = useState<{ url: string; blob: Blob; width: number; height: number } | null>(null)
-  const [preview, setPreview] = useState<{ url: string; width: number; height: number } | null>(null)
+  const [preview, setPreview] = useState<{ url: string; width: number; height: number; rasterWidth: number; rasterHeight: number } | null>(null)
+  const [zoom, setZoom] = useState<number | 'fit'>('fit')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -98,7 +100,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
     const url = URL.createObjectURL(image.blob)
     if (previewRef.current) URL.revokeObjectURL(previewRef.current)
     previewRef.current = url
-    setPreview({ url, width: image.width, height: image.height })
+    setPreview({ url, width: image.width, height: image.height, rasterWidth: image.rasterWidth, rasterHeight: image.rasterHeight })
   }
 
   const clearPreviousCapture = () => {
@@ -108,6 +110,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
     if (resultRef.current) URL.revokeObjectURL(resultRef.current)
     resultRef.current = null
     setResult(null)
+    setZoom('fit')
     window.nextjson?.updateScrollshotControls(false, 0, false)
   }
 
@@ -194,6 +197,7 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
       setResult({ ...image, url }); setError(''); setStatus(`已拼接 ${framesRef.current.length} 段，可复制或保存 PNG`)
       framesRef.current = []
       clearPreview()
+      setZoom('fit')
     } catch (cause) { setError(cause instanceof Error ? cause.message : '拼接失败') }
   }
 
@@ -238,6 +242,13 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
   }
 
   const selectedSource = sources.find(source => source.id === (selection?.sourceId || sourceId))
+  const imageWidth = result?.width || preview?.rasterWidth || 0
+  const imageHeight = result?.height || preview?.rasterHeight || 0
+  const changeZoom = (direction: -1 | 1) => {
+    const current = zoom === 'fit' ? 100 : zoom
+    const index = zoomLevels.indexOf(current)
+    setZoom(zoomLevels[Math.max(0, Math.min(zoomLevels.length - 1, index + direction))])
+  }
   const selectSource = (next: string) => {
     void window.nextjson?.hideScrollshotOutline()
     clearPreviousCapture()
@@ -256,11 +267,12 @@ export default function ScrollScreenshotTool({ active }: { active: boolean }) {
             {!sources.length && <p>未找到屏幕，请检查屏幕录制权限后刷新。</p>}
             <div className="scrollshot-area-action"><button className="scrollshot-primary" disabled={!sourceId || capturing} onClick={() => void chooseArea()}><Scissors size={15} />{selection ? '调整选区' : '框选区域'}</button>{selection && <button disabled={busy} onClick={() => void closeSelection()}><X size={15} />关闭选区</button>}<span>{selection ? `已选 ${Math.round(selection.rect.width * 100)}% × ${Math.round(selection.rect.height * 100)}% · 桌面青色虚线标示范围` : '可在任一显示器框选，拖动边缘继续调整'}</span></div>
           </section>
-          <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用保持当前状态。请将目标页面放在选区内，点击边上的“截取”或按 <kbd>⌘⇧8</kbd> 截取首段；向下滚动约半个选区高度后再截取。边框和操作条在截图时会短暂隐藏。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />完成拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => void closeSelection()}>取消并关闭</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
+          <section className="scrollshot-card"><div className="scrollshot-card-title"><MousePointer2 size={18} /><strong>2 · 滚动并采集</strong><span>{count} 段</span></div><p>开始后应用保持当前状态。请将目标页面放在选区内，点击边上的“截取”或按 <kbd>⌘⇧8</kbd> 截取首段；向下滚动约半个选区高度后再截取。边框和操作条在截图时会短暂隐藏。</p><div className="scrollshot-actions">{capturing ? <><button disabled={busy || count === 0} onClick={() => void finish()}><Square size={15} />开始拼接</button><button disabled={busy || count === 0} onClick={removeLast}>移除上一段</button><button disabled={busy} onClick={() => void closeSelection()}>取消并关闭</button></> : <button className="scrollshot-primary" disabled={!selection || busy} onClick={() => void start()}><ImageDown size={15} />开始采集</button>}</div></section>
           {status && <div className="scrollshot-status"><Check size={16} />{status}</div>}{error && <div className="scrollshot-error" role="alert">{error}</div>}
         </div>
         <section className="scrollshot-card scrollshot-result"><div className="scrollshot-card-title"><ImageDown size={18} /><strong>{result ? '长图预览' : preview ? '长图预览 · 采集中' : '采集范围预览'}</strong><span>{result ? `${result.width} × ${result.height} · ${(result.blob.size / 1024 / 1024).toFixed(1)} MB` : preview ? `${preview.width} × ${preview.height} · ${count} 段` : selection ? selectedSource?.name : '等待框选'}</span></div>
-          <div className="scrollshot-preview">{result ? <img src={result.url} alt="滚动截图拼接结果" /> : preview ? <img src={preview.url} alt="当前采集的长图预览" /> : selectedSource?.thumbnail ? <div className="scrollshot-range-preview"><img src={selectedSource.thumbnail} alt={`${selectedSource.name} 截图范围预览`} />{selection && <i className="scrollshot-range" style={{ left: `${selection.rect.x * 100}%`, top: `${selection.rect.y * 100}%`, width: `${selection.rect.width * 100}%`, height: `${selection.rect.height * 100}%` }} />}</div> : <div className="scrollshot-preview-empty"><Monitor size={35} />选择屏幕并框选后，这里会显示采集范围</div>}</div>
+          {(result || preview) && <div className="scrollshot-zoom"><span>缩放</span><button aria-label="缩小预览" title="缩小预览" onClick={() => changeZoom(-1)}><Minus size={14} /></button><select aria-label="预览缩放比例" value={zoom} onChange={event => setZoom(event.target.value === 'fit' ? 'fit' : Number(event.target.value))}><option value="fit">适应窗口</option>{zoomLevels.map(level => <option key={level} value={level}>{level}%</option>)}</select><button aria-label="放大预览" title="放大预览" onClick={() => changeZoom(1)}><Plus size={14} /></button></div>}
+          <div className={`scrollshot-preview ${zoom !== 'fit' && (result || preview) ? 'zoomed' : ''}`}>{result ? <img src={result.url} alt="滚动截图拼接结果" style={zoom === 'fit' ? undefined : { width: `${Math.round(imageWidth * zoom / 100)}px`, height: `${Math.round(imageHeight * zoom / 100)}px` }} /> : preview ? <img src={preview.url} alt="当前采集的长图预览" style={zoom === 'fit' ? undefined : { width: `${Math.round(imageWidth * zoom / 100)}px`, height: `${Math.round(imageHeight * zoom / 100)}px` }} /> : selectedSource?.thumbnail ? <div className="scrollshot-range-preview"><img src={selectedSource.thumbnail} alt={`${selectedSource.name} 截图范围预览`} />{selection && <i className="scrollshot-range" style={{ left: `${selection.rect.x * 100}%`, top: `${selection.rect.y * 100}%`, width: `${selection.rect.width * 100}%`, height: `${selection.rect.height * 100}%` }} />}</div> : <div className="scrollshot-preview-empty"><Monitor size={35} />选择屏幕并框选后，这里会显示采集范围</div>}</div>
           <div className="scrollshot-preview-footer">{result ? <><button className="scrollshot-primary" onClick={() => void copy()}><Copy size={15} />复制图片</button><button onClick={() => void save()}><ImageDown size={15} />保存 PNG</button></> : <span>{preview ? '预览随每段采集更新；点击“完成拼接”后可复制或保存原尺寸 PNG。' : selection ? '青色虚线对应桌面上的实际采集区域。' : '请先在左侧选择屏幕并框选范围。'}</span>}</div>
         </section>
       </div>
