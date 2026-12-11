@@ -229,8 +229,7 @@ app.whenReady().then(() => {
     outline.setAlwaysOnTop(true, 'screen-saver')
     outline.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
     outline.setIgnoreMouseEvents(true, { forward: true })
-    const otherWorkAreas = screen.getAllDisplays().filter(display => display.id !== match.display.id).map(display => display.workArea)
-    const { layout, ...controlPosition } = controlBounds(bounds, area, otherWorkAreas, match.display.workArea)
+    const { layout: _layout, ...controlPosition } = controlBounds(bounds, area, match.display.workArea)
     const controls = new BrowserWindow({
       ...controlPosition, frame: false, transparent: true, alwaysOnTop: true,
       skipTaskbar: true, fullscreenable: false, hasShadow: false, show: false,
@@ -244,24 +243,27 @@ app.whenReady().then(() => {
     try {
       await Promise.all([
         outline.loadFile(path.join(__dirname, 'recordingOutline.html'), { query: Object.fromEntries(['x', 'y', 'width', 'height'].map(field => [field, String(area[field])])) }),
-        controls.loadFile(path.join(__dirname, 'recordingControls.html'), { query: { layout } }),
+        controls.loadFile(path.join(__dirname, 'recordingControls.html')),
       ])
       if (outlineVersions.get(owner) !== version || outline.isDestroyed() || controls.isDestroyed()) return false
       controls.webContents.send('recording:control:state', recordingControlStates.get(owner) || { mode: 'idle', seconds: 0 })
       outline.webContents.send('recording:outline:state', recordingControlStates.get(owner)?.mode || 'idle')
       outline.showInactive()
       controls.showInactive()
+      let useInsidePosition = false
       const correctControlPosition = () => {
         if (outline.isDestroyed() || controls.isDestroyed() || recordingOutlines.get(owner)?.controls !== controls) return
         const actualOutline = outline.getContentBounds()
-        if (!crossesSelectionBorder(actualOutline, area, controls.getBounds())) return
-        const { layout: nextLayout, ...position } = controlBounds(actualOutline, area, otherWorkAreas, match.display.workArea, true)
-        controls.setBounds(position)
-        controls.webContents.send('recording:control:layout', nextLayout)
-        if (crossesSelectionBorder(actualOutline, area, controls.getBounds())) {
-          const { layout: insideLayout, ...insidePosition } = insideControlBounds(actualOutline, area, match.display.workArea)
+        const { layout: _nextLayout, ...position } = useInsidePosition
+          ? insideControlBounds(actualOutline, area, match.display.workArea)
+          : controlBounds(actualOutline, area, match.display.workArea)
+        const current = controls.getBounds()
+        if (['x', 'y', 'width', 'height'].some(key => Math.abs(current[key] - position[key]) > 1)) controls.setBounds(position)
+        const placed = controls.getBounds()
+        if (crossesSelectionBorder(actualOutline, area, placed) || Math.abs(placed.x - position.x) > 2 || Math.abs(placed.y - position.y) > 2) {
+          useInsidePosition = true
+          const { layout: _insideLayout, ...insidePosition } = insideControlBounds(actualOutline, area, match.display.workArea)
           controls.setBounds(insidePosition)
-          controls.webContents.send('recording:control:layout', insideLayout)
         }
       }
       correctControlPosition()
