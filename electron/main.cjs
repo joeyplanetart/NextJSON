@@ -13,6 +13,8 @@ const { localAddresses, lookupIp } = require('./ipLookup.cjs')
 const { createRecordingStore } = require('./recordingStore.cjs')
 const { matchDisplaySources } = require('./recordingDisplays.cjs')
 const { controlBounds } = require('./recordingControls.cjs')
+const { createRecordingPreview } = require('./recordingPreview.cjs')
+const { trimRange, normalizeWebm, exportMp4 } = require('./recordingExport.cjs')
 
 const isDev = !app.isPackaged
 const execFileAsync = promisify(execFile)
@@ -23,6 +25,10 @@ const selectedCaptureSources = new Map()
 const recordingOutlines = new Map()
 const outlineVersions = new Map()
 const recordingControlStates = new Map()
+const recordingPreview = createRecordingPreview()
+const recordingExports = new Map()
+const exportedRecordings = new Map()
+const ffmpegBinary = () => require('ffmpeg-static').replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
 let areaPicker = null
 let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
@@ -110,7 +116,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.on('closed', () => { repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
 }
 
 app.whenReady().then(() => {
@@ -134,7 +140,7 @@ app.whenReady().then(() => {
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('recording:shortcut'))
     else win.webContents.send('recording:shortcut')
   })
-  app.on('will-quit', () => globalShortcut.unregister(RECORDING_SHORTCUT))
+  app.on('will-quit', () => { globalShortcut.unregister(RECORDING_SHORTCUT); recordingPreview.close() })
   ipcMain.handle('file:open', async () => {
     const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: '数据文件', extensions: ['json', 'yaml', 'yml', 'xml', 'txt'] }, { name: '所有文件', extensions: ['*'] }] })
     if (result.canceled || !result.filePaths[0]) return null
@@ -278,9 +284,46 @@ app.whenReady().then(() => {
     return result
   })
   ipcMain.handle('recording:append', (event, bytes) => recordingStore.append(event.sender.id, bytes))
-  ipcMain.handle('recording:finish', async event => { selectedCaptureSources.delete(event.sender.id); hideRecordingOutline(event.sender.id); return recordingStore.finish(event.sender.id) })
+  ipcMain.handle('recording:finish', async event => {
+    selectedCaptureSources.delete(event.sender.id)
+    hideRecordingOutline(event.sender.id)
+    const result = await recordingStore.finish(event.sender.id)
+    try { await normalizeWebm(ffmpegBinary(), result.path); result.bytes = (await fs.stat(result.path)).size }
+    catch (error) { console.error('录屏 WebM 索引整理失败', error) }
+    return result
+  })
   ipcMain.handle('recording:abort', async event => { selectedCaptureSources.delete(event.sender.id); hideRecordingOutline(event.sender.id); await recordingStore.abort(event.sender.id) })
   ipcMain.handle('recording:reveal', event => { const file = recordingStore.savedPath(event.sender.id); if (!file) throw new Error('没有已保存的录屏'); shell.showItemInFolder(file) })
+  ipcMain.handle('recording:preview', event => {
+    const file = recordingStore.savedPath(event.sender.id)
+    if (!file) throw new Error('没有可预览的录屏')
+    return recordingPreview.open(event.sender.id, file)
+  })
+  ipcMain.handle('recording:export-mp4', async (event, selection) => {
+    const owner = event.sender.id
+    const input = recordingStore.savedPath(owner)
+    if (!input) throw new Error('没有可导出的录屏')
+    if (recordingExports.has(owner)) throw new Error('正在导出视频')
+    const range = trimRange(selection?.start, selection?.end, selection?.duration)
+    if (selection.duration > 15 * 60 + 1) throw new Error('视频时长无效')
+    const save = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+      defaultPath: path.join(app.getPath('downloads'), path.basename(input, '.webm') + '.mp4'),
+      filters: [{ name: 'MP4 视频', extensions: ['mp4'] }],
+    })
+    if (save.canceled || !save.filePath) return null
+    if (path.resolve(save.filePath) === path.resolve(input)) throw new Error('导出路径不能覆盖原始录屏')
+    const controller = new AbortController()
+    recordingExports.set(owner, controller)
+    try {
+      const stat = await exportMp4(ffmpegBinary(), input, save.filePath, range, seconds => {
+        if (!event.sender.isDestroyed()) event.sender.send('recording:export-progress', Math.min(99, Math.round(seconds / range.length * 100)))
+      }, controller.signal)
+      exportedRecordings.set(owner, save.filePath)
+      return { name: path.basename(save.filePath), path: save.filePath, bytes: stat.size }
+    } finally { recordingExports.delete(owner) }
+  })
+  ipcMain.handle('recording:export-cancel', event => { const controller = recordingExports.get(event.sender.id); controller?.abort(); return Boolean(controller) })
+  ipcMain.handle('recording:reveal-export', event => { const file = exportedRecordings.get(event.sender.id); if (!file) throw new Error('没有已导出的 MP4'); shell.showItemInFolder(file) })
   ipcMain.handle('ip:local', () => localAddresses())
   ipcMain.handle('ip:lookup', (_event, ip) => lookupIp(ip))
   ipcMain.handle('http:replay', (_event, request) => replayRequest(request))

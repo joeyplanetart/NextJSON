@@ -21,6 +21,11 @@ interface Window {
     finishRecording: () => Promise<RecordingSaved>
     abortRecording: () => Promise<void>
     revealRecording: () => Promise<void>
+    recordingPreview: () => Promise<string>
+    exportRecordingMp4: (selection: { start: number; end: number; duration: number }) => Promise<RecordingSaved | null>
+    cancelRecordingExport: () => Promise<boolean>
+    revealRecordingExport: () => Promise<void>
+    onRecordingExportProgress: (callback: (progress: number) => void) => () => void
     localIpAddresses: () => Promise<import('./ipInfo').LocalAddress[]>
     lookupIp: (ip?: string) => Promise<import('./ipInfo').IpLookupResult>
     replayRequest: (request: import('./httpTools').ReplayRequest) => Promise<import('./httpTools').ReplayResponse>

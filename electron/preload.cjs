@@ -28,6 +28,15 @@ contextBridge.exposeInMainWorld('nextjson', {
   finishRecording: () => ipcRenderer.invoke('recording:finish'),
   abortRecording: () => ipcRenderer.invoke('recording:abort'),
   revealRecording: () => ipcRenderer.invoke('recording:reveal'),
+  recordingPreview: () => ipcRenderer.invoke('recording:preview'),
+  exportRecordingMp4: selection => ipcRenderer.invoke('recording:export-mp4', selection),
+  cancelRecordingExport: () => ipcRenderer.invoke('recording:export-cancel'),
+  revealRecordingExport: () => ipcRenderer.invoke('recording:reveal-export'),
+  onRecordingExportProgress: callback => {
+    const listener = (_event, progress) => callback(progress)
+    ipcRenderer.on('recording:export-progress', listener)
+    return () => ipcRenderer.removeListener('recording:export-progress', listener)
+  },
   localIpAddresses: () => ipcRenderer.invoke('ip:local'),
   lookupIp: ip => ipcRenderer.invoke('ip:lookup', ip),
   replayRequest: request => ipcRenderer.invoke('http:replay', request),

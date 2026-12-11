@@ -1,6 +1,6 @@
 {
   "name": "nextjson",
-  "version": "1.19.5",
+  "version": "1.20.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -32,6 +32,7 @@
     "curlconverter": "^4.12.0",
     "diff": "^9.0.0",
     "fast-xml-parser": "^5.12.1",
+    "ffmpeg-static": "^5.3.0",
     "jsonpathly": "^4.0.0",
     "lucide-react": "^0.468.0",
     "qrcode": "^1.5.4",
@@ -60,6 +61,7 @@
       "output": "release"
     },
     "files": ["dist/**/*", "electron/**/*", "package.json"],
+    "asarUnpack": ["node_modules/ffmpeg-static/ffmpeg"],
     "mac": {
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.icns",
