@@ -40,7 +40,44 @@ let scrollshotOwner = null
 let mainWindow = null
 let tray = null
 let pendingTool = null
+let trayPanel = null
+let trayMenu = null
+let panelTool = 'screenrecord'
+let recordingOwner = null
 const menuTools = new Set(['screenrecord', 'scrollshot', 'transfer'])
+
+function showTrayPanel(tool) {
+  if (tool && !menuTools.has(tool)) return
+  if (tool) panelTool = tool
+  if (!trayPanel || trayPanel.isDestroyed()) {
+    trayPanel = new BrowserWindow({
+      width: 680, height: 760, minWidth: 680, minHeight: 500,
+      show: false, frame: false, resizable: false, skipTaskbar: true,
+      backgroundColor: '#10151e',
+      webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+    })
+    const panel = trayPanel
+    const owner = panel.webContents.id
+    if (isDev) void panel.loadURL('http://localhost:5173/?tray=1')
+    else void panel.loadFile(path.join(__dirname, '../dist/index.html'), { query: { tray: '1' } })
+    panel.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith('https://')) void shell.openExternal(url); return { action: 'deny' } })
+    panel.webContents.on('will-navigate', event => event.preventDefault())
+    panel.on('closed', () => {
+      if (trayPanel === panel) trayPanel = null
+      stopScrollshot(owner); hideScrollshotOutline(owner); hideRecordingOutline(owner)
+      selectedCaptureSources.delete(owner); void recordingStore.abort(owner)
+      if (recordingOwner === owner) recordingOwner = null
+    })
+  } else if (tool && !trayPanel.webContents.isLoading()) trayPanel.webContents.send('tray:select-tool', tool)
+  const anchor = tray?.getBounds() || { x: 0, y: 0, width: 20, height: 20 }
+  const workArea = screen.getDisplayNearestPoint({ x: anchor.x + anchor.width / 2, y: anchor.y + anchor.height / 2 }).workArea
+  const bounds = trayPanel.getBounds()
+  const width = Math.min(bounds.width, workArea.width)
+  const height = Math.min(bounds.height, workArea.height)
+  trayPanel.setBounds({ x: Math.round(Math.max(workArea.x, Math.min(anchor.x + anchor.width / 2 - width / 2, workArea.x + workArea.width - width))), y: Math.round(Math.max(workArea.y, Math.min(anchor.y + anchor.height + 5, workArea.y + workArea.height - height))), width, height })
+  trayPanel.show()
+  trayPanel.focus()
+}
 
 function openToolFromMenu(tool) {
   if (!menuTools.has(tool)) return
@@ -61,17 +98,17 @@ function openToolFromMenu(tool) {
 function refreshTrayMenu() {
   if (!tray || tray.isDestroyed()) return
   const sharing = transfer.state().active
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '屏幕录制', click: () => openToolFromMenu('screenrecord') },
-    { label: '滚动截图', click: () => openToolFromMenu('scrollshot') },
-    { label: '手机互传', click: () => openToolFromMenu('transfer') },
+  trayMenu = Menu.buildFromTemplate([
+    { label: '屏幕录制', click: () => showTrayPanel('screenrecord') },
+    { label: '滚动截图', click: () => showTrayPanel('scrollshot') },
+    { label: '手机互传', click: () => showTrayPanel('transfer') },
     { type: 'separator' },
     { label: sharing ? '手机互传：共享中' : '手机互传：未开启', enabled: false },
     ...(sharing ? [{ label: '停止手机互传', click: () => { void transfer.stop() } }] : []),
     { type: 'separator' },
     { label: '打开 NextJSON', click: () => { const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : createWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
     { label: '退出 NextJSON', click: () => app.quit() },
-  ]))
+  ])
 }
 
 function stopScrollshot(owner) {
@@ -187,7 +224,7 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { if (mainWindow === win) mainWindow = null; stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); scrollshotControlStates.delete(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker() })
+  win.on('closed', () => { if (mainWindow === win) mainWindow = null; if (recordingOwner === webContentsId) recordingOwner = null; stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); scrollshotControlStates.delete(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker() })
   return win
 }
 
@@ -210,18 +247,25 @@ app.whenReady().then(() => {
     pendingTool = null
     return tool
   })
+  ipcMain.handle('tray:initial-tool', event => event.sender === trayPanel?.webContents ? panelTool : null)
+  ipcMain.on('tray:hide', event => { if (event.sender === trayPanel?.webContents) trayPanel.hide() })
+  ipcMain.on('tray:open-main', (_event, tool) => { openToolFromMenu(menuTools.has(tool) ? tool : 'screenrecord'); trayPanel?.hide() })
   if (process.platform === 'darwin') {
     const icon = nativeImage.createFromPath(path.join(__dirname, 'trayTemplate@2x.png'))
     icon.setTemplateImage(true)
     tray = new Tray(icon)
     tray.setToolTip('NextJSON 工具集')
+    tray.on('click', () => showTrayPanel())
+    tray.on('right-click', () => { if (trayMenu) tray.popUpContextMenu(trayMenu) })
     refreshTrayMenu()
   }
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
-    const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item) && ![...scrollshotOutlines.values()].some(outline => outline.window === item || outline.controls === item))
+    const win = (recordingOwner && BrowserWindow.getAllWindows().find(item => item.webContents.id === recordingOwner)) || (trayPanel && !trayPanel.isDestroyed() ? trayPanel : mainWindow)
     if (!win) return
-    if (win.isMinimized()) win.restore()
-    if (!win.isVisible()) win.show()
+    if (!recordingOwner) {
+      if (win.isMinimized()) win.restore()
+      if (!win.isVisible()) win.show()
+    }
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('recording:shortcut'))
     else win.webContents.send('recording:shortcut')
   })
@@ -507,10 +551,12 @@ app.whenReady().then(() => {
   ipcMain.handle('recording:open-permission', () => shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'))
   ipcMain.handle('recording:microphone-access', () => process.platform !== 'darwin' ? true : systemPreferences.askForMediaAccess('microphone'))
   ipcMain.handle('recording:begin', async (event, sourceId) => {
+    if (recordingOwner && recordingOwner !== event.sender.id) throw new Error('已有录屏正在进行')
     if (typeof sourceId !== 'string' || !/^(screen|window):\d+:\d+$/.test(sourceId)) throw new Error('请选择有效的屏幕或窗口')
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })
     if (!sources.some(source => source.id === sourceId)) throw new Error('录制来源已失效，请刷新列表')
     const result = await recordingStore.begin(event.sender.id)
+    recordingOwner = event.sender.id
     selectedCaptureSources.set(event.sender.id, sourceId)
     return result
   })
@@ -518,12 +564,14 @@ app.whenReady().then(() => {
   ipcMain.handle('recording:finish', async event => {
     selectedCaptureSources.delete(event.sender.id)
     hideRecordingOutline(event.sender.id)
-    const result = await recordingStore.finish(event.sender.id)
+    let result
+    try { result = await recordingStore.finish(event.sender.id) }
+    finally { if (recordingOwner === event.sender.id) recordingOwner = null }
     try { await normalizeWebm(ffmpegBinary(), result.path); result.bytes = (await fs.stat(result.path)).size }
     catch (error) { console.error('录屏 WebM 索引整理失败', error) }
     return result
   })
-  ipcMain.handle('recording:abort', async event => { selectedCaptureSources.delete(event.sender.id); hideRecordingOutline(event.sender.id); await recordingStore.abort(event.sender.id) })
+  ipcMain.handle('recording:abort', async event => { selectedCaptureSources.delete(event.sender.id); hideRecordingOutline(event.sender.id); if (recordingOwner === event.sender.id) recordingOwner = null; await recordingStore.abort(event.sender.id) })
   ipcMain.handle('recording:reveal', event => { const file = recordingStore.savedPath(event.sender.id); if (!file) throw new Error('没有已保存的录屏'); shell.showItemInFolder(file) })
   ipcMain.handle('recording:preview', event => {
     const file = recordingStore.savedPath(event.sender.id)
@@ -618,7 +666,7 @@ app.whenReady().then(() => {
     return copied.getSize()
   })
   createWindow()
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
+  app.on('activate', () => { if (!mainWindow || mainWindow.isDestroyed()) createWindow(); else { mainWindow.show(); mainWindow.focus() } })
 })
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

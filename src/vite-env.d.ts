@@ -58,6 +58,10 @@ interface Window {
     onOpenShortcut: (callback: () => void) => () => void
     consumePendingTool: () => Promise<'screenrecord' | 'scrollshot' | 'transfer' | null>
     onOpenTool: (callback: (tool: 'screenrecord' | 'scrollshot' | 'transfer') => void) => () => void
+    trayInitialTool: () => Promise<'screenrecord' | 'scrollshot' | 'transfer' | null>
+    onTraySelectTool: (callback: (tool: 'screenrecord' | 'scrollshot' | 'transfer') => void) => () => void
+    hideTrayPanel: () => void
+    openMainTool: (tool: 'screenrecord' | 'scrollshot' | 'transfer') => void
   }
 }
 

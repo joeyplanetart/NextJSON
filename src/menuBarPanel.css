@@ -1,0 +1,57 @@
+.menu-panel{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;background:#10151e;color:#e7edf8}
+.menu-panel-header{height:43px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;border-bottom:1px solid #303a48;background:#1b2432;-webkit-app-region:drag}
+.menu-panel-header strong{font-size:13px;color:#f2f5ff}.menu-panel-header span{flex:1;color:#889bb8;font-size:11px}
+.menu-panel-header button{width:29px;height:29px;display:grid;place-items:center;border:0;border-radius:6px;background:#2b3950;color:#c7d4ec;-webkit-app-region:no-drag}
+.menu-panel-header button:hover{background:#3b4c69}
+.menu-panel-tabs{height:49px;flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:7px 10px;border-bottom:1px solid #303a48;background:#151d29}
+.menu-panel-tabs button{display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid transparent;border-radius:7px;background:transparent;color:#a7b6ca;font-size:11px;font-weight:700}
+.menu-panel-tabs button.selected{border-color:#6578b0;background:#354568;color:#e9eeff}
+.menu-panel-content{min-height:0;flex:1;overflow:hidden}
+.menu-panel-tool{width:100%;height:100%;display:flex;flex-direction:column;overflow:auto}
+.menu-panel-tool[hidden]{display:none!important}
+.menu-panel-tool>main{width:100%;height:100%;min-height:0;overflow:auto;padding:15px 16px 22px}
+.menu-panel-tool .record-heading,.menu-panel-tool .scrollshot-heading,.menu-panel-tool .transfer-heading{margin-bottom:13px}
+.menu-panel-tool .record-heading h1,.menu-panel-tool .scrollshot-heading h1,.menu-panel-tool .transfer-heading h1{font-size:19px;margin:3px 0 4px}
+.menu-panel-tool .record-heading p,.menu-panel-tool .scrollshot-heading p,.menu-panel-tool .transfer-heading p{font-size:10px;line-height:1.4}
+.menu-panel-tool .record-eyebrow,.menu-panel-tool .eyebrow{font-size:8px;letter-spacing:1.5px;margin-bottom:3px}
+.menu-panel-tool .record-heading>svg,.menu-panel-tool .transfer-heading>svg{width:19px;height:19px}
+.menu-panel-tool .record-card,.menu-panel-tool .scrollshot-card{margin-bottom:10px}
+.menu-panel-tool .record-card-title,.menu-panel-tool .scrollshot-card-title,.menu-panel-tool .transfer-card-title{height:38px;padding:0 12px}
+.menu-panel-tool .record-sources{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:10px}
+.menu-panel-tool .record-thumb{height:75px}
+.menu-panel-tool .record-source>span{font-size:10px}
+.menu-panel-tool .record-area{flex-wrap:wrap;padding:9px 12px}
+.menu-panel-tool .record-area>div{flex-basis:100%}
+.menu-panel-tool .record-status{padding:11px 13px}
+.menu-panel-tool .record-status time{font-size:17px}
+.menu-panel-tool .record-actions{padding:10px 13px;flex-wrap:wrap}
+.menu-panel-tool .record-microphone{margin-right:auto}
+.menu-panel-tool .record-review-body{padding:10px}
+.menu-panel-tool .record-review-media{min-height:170px;max-height:230px}
+.menu-panel-tool .record-review-media video{max-height:230px}
+.menu-panel-tool .record-review-actions,.menu-panel-tool .record-trim-row{flex-wrap:wrap}
+.menu-panel-tool .record-footnote{font-size:9px;margin:8px 0}
+.menu-panel-tool .scrollshot-layout{display:block;min-height:0}
+.menu-panel-tool .scrollshot-source-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:10px 10px 0}
+.menu-panel-tool .scrollshot-source-thumb{height:75px}
+.menu-panel-tool .scrollshot-area-action{flex-wrap:wrap;gap:7px;padding:10px}
+.menu-panel-tool .scrollshot-card>p{padding:10px 12px;font-size:10px;line-height:1.5}
+.menu-panel-tool .scrollshot-actions{padding:0 12px 12px;flex-wrap:wrap}
+.menu-panel-tool .scrollshot-result{position:static;height:auto;min-height:0;margin-bottom:10px}
+.menu-panel-tool .scrollshot-preview{height:240px;min-height:240px;flex:none;margin:10px}
+.menu-panel-tool .scrollshot-preview-footer{padding:0 10px 12px}
+.menu-panel-tool .scrollshot-zoom{padding:8px 10px 0}
+.menu-panel-tool .transfer-start,.menu-panel-tool .transfer-connected{padding:11px;gap:12px}
+.menu-panel-tool .transfer-qr{width:140px;height:140px;padding:5px}
+.menu-panel-tool .transfer-connect-info h2{font-size:13px}
+.menu-panel-tool .transfer-connect-info p{font-size:10px;margin:4px 0 7px}
+.menu-panel-tool .transfer-grid{grid-template-columns:1fr;gap:10px;margin-top:10px}
+.menu-panel-tool .transfer-list{max-height:160px}
+.menu-panel-tool .transfer-selected img,.menu-panel-tool .transfer-preview-empty{height:160px}
+.menu-panel-tool .transfer-selected-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+.menu-panel-tool .transfer-selected-actions button:last-child{grid-column:auto}
+.menu-panel-tool .transfer-send{min-height:100px;gap:6px;padding:10px}
+.menu-panel-tool .transfer-send>svg{width:21px;height:21px}
+.menu-panel-tool .transfer-footnote{font-size:9px}
+.menu-panel-tool .screenshot-editor-backdrop{padding:5px}
+.menu-panel-tool .screenshot-editor{min-height:0}

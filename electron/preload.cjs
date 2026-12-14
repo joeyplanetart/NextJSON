@@ -93,4 +93,12 @@ contextBridge.exposeInMainWorld('nextjson', {
     ipcRenderer.on('app:open-tool', listener)
     return () => ipcRenderer.removeListener('app:open-tool', listener)
   },
+  trayInitialTool: () => ipcRenderer.invoke('tray:initial-tool'),
+  onTraySelectTool: callback => {
+    const listener = (_event, tool) => callback(tool)
+    ipcRenderer.on('tray:select-tool', listener)
+    return () => ipcRenderer.removeListener('tray:select-tool', listener)
+  },
+  hideTrayPanel: () => ipcRenderer.send('tray:hide'),
+  openMainTool: tool => ipcRenderer.send('tray:open-main', tool),
 })
