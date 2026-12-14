@@ -87,4 +87,10 @@ contextBridge.exposeInMainWorld('nextjson', {
     ipcRenderer.on('app:open-shortcut', listener)
     return () => ipcRenderer.removeListener('app:open-shortcut', listener)
   },
+  consumePendingTool: () => ipcRenderer.invoke('app:consume-open-tool'),
+  onOpenTool: callback => {
+    const listener = (_event, tool) => callback(tool)
+    ipcRenderer.on('app:open-tool', listener)
+    return () => ipcRenderer.removeListener('app:open-tool', listener)
+  },
 })

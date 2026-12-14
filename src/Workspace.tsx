@@ -30,6 +30,14 @@ export default function Workspace() {
     setRecordingShortcut(current => current + 1)
   }), [])
 
+  useEffect(() => {
+    const bridge = window.nextjson
+    if (!bridge) return
+    const unsubscribe = bridge.onOpenTool(tool => setActiveTool(tool))
+    void bridge.consumePendingTool().then(tool => { if (tool) setActiveTool(tool) })
+    return unsubscribe
+  }, [])
+
   return <div className="app">
     <aside className="sidebar">
       <div className="sidebar-brand"><div className="brand-icon"><Braces size={19} strokeWidth={2.3} /></div><div><strong>Next<span>JSON</span></strong><small>TOOLBOX</small></div></div>

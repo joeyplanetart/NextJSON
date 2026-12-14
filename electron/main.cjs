@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, session, shell, systemPreferences } = require('electron')
+const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, safeStorage, screen, session, shell, systemPreferences, Tray } = require('electron')
 const fs = require('node:fs/promises')
 const os = require('node:os')
 const path = require('node:path')
@@ -37,6 +37,42 @@ let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
 const SCROLLSHOT_SHORTCUT = 'CommandOrControl+Shift+8'
 let scrollshotOwner = null
+let mainWindow = null
+let tray = null
+let pendingTool = null
+const menuTools = new Set(['screenrecord', 'scrollshot', 'transfer'])
+
+function openToolFromMenu(tool) {
+  if (!menuTools.has(tool)) return
+  let win = mainWindow
+  if (!win || win.isDestroyed()) {
+    pendingTool = tool
+    win = createWindow()
+  } else if (win.webContents.isLoading()) {
+    pendingTool = tool
+  } else {
+    win.webContents.send('app:open-tool', tool)
+  }
+  if (win.isMinimized()) win.restore()
+  if (!win.isVisible()) win.show()
+  win.focus()
+}
+
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return
+  const sharing = transfer.state().active
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: '屏幕录制', click: () => openToolFromMenu('screenrecord') },
+    { label: '滚动截图', click: () => openToolFromMenu('scrollshot') },
+    { label: '手机互传', click: () => openToolFromMenu('transfer') },
+    { type: 'separator' },
+    { label: sharing ? '手机互传：共享中' : '手机互传：未开启', enabled: false },
+    ...(sharing ? [{ label: '停止手机互传', click: () => { void transfer.stop() } }] : []),
+    { type: 'separator' },
+    { label: '打开 NextJSON', click: () => { const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : createWindow(); if (win.isMinimized()) win.restore(); win.show(); win.focus() } },
+    { label: '退出 NextJSON', click: () => app.quit() },
+  ]))
+}
 
 function stopScrollshot(owner) {
   if (scrollshotOwner !== owner) return
@@ -87,6 +123,7 @@ function validRecordingArea(area) {
 }
 const transfer = createTransferSession(state => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send('transfer:update', state)
+  refreshTrayMenu()
 }, async (bytes, name) => {
   try { return await saveUniqueImage(app.getPath('downloads'), bytes, name) }
   catch (cause) {
@@ -131,6 +168,7 @@ function createWindow() {
       backgroundThrottling: false,
     },
   })
+  mainWindow = win
   const webContentsId = win.webContents.id
 
   if (isDev) win.loadURL('http://localhost:5173')
@@ -149,7 +187,8 @@ function createWindow() {
     }
   })
   win.webContents.on('did-start-navigation', (_event, _details) => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); void recordingStore.abort(webContentsId) })
-  win.on('closed', () => { stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); scrollshotControlStates.delete(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker(); void transfer.stop() })
+  win.on('closed', () => { if (mainWindow === win) mainWindow = null; stopScrollshot(webContentsId); hideScrollshotOutline(webContentsId); scrollshotControlStates.delete(webContentsId); repeatControllers.get(webContentsId)?.abort(); recordingExports.get(webContentsId)?.abort(); recordingPreview.closeOwner(webContentsId); selectedCaptureSources.delete(webContentsId); hideRecordingOutline(webContentsId); recordingControlStates.delete(webContentsId); exportedRecordings.delete(webContentsId); void recordingStore.abort(webContentsId); if (areaPicker?.owner === webContentsId) closeAreaPicker() })
+  return win
 }
 
 app.whenReady().then(() => {
@@ -165,6 +204,19 @@ app.whenReady().then(() => {
     { label: '编辑', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: '视图', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }] },
   ]))
+  ipcMain.handle('app:consume-open-tool', event => {
+    if (event.sender !== mainWindow?.webContents) return null
+    const tool = pendingTool
+    pendingTool = null
+    return tool
+  })
+  if (process.platform === 'darwin') {
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'trayTemplate@2x.png'))
+    icon.setTemplateImage(true)
+    tray = new Tray(icon)
+    tray.setToolTip('NextJSON 工具集')
+    refreshTrayMenu()
+  }
   recordingShortcutRegistered = globalShortcut.register(RECORDING_SHORTCUT, () => {
     const win = BrowserWindow.getAllWindows().find(item => !item.isDestroyed() && !areaPicker?.windows.includes(item) && ![...recordingOutlines.values()].some(outline => outline.window === item || outline.controls === item) && ![...scrollshotOutlines.values()].some(outline => outline.window === item || outline.controls === item))
     if (!win) return
@@ -173,7 +225,7 @@ app.whenReady().then(() => {
     if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => win.webContents.send('recording:shortcut'))
     else win.webContents.send('recording:shortcut')
   })
-  app.on('will-quit', () => { globalShortcut.unregister(RECORDING_SHORTCUT); globalShortcut.unregister(SCROLLSHOT_SHORTCUT); recordingPreview.close() })
+  app.on('will-quit', () => { globalShortcut.unregister(RECORDING_SHORTCUT); globalShortcut.unregister(SCROLLSHOT_SHORTCUT); recordingPreview.close(); void transfer.stop(); tray?.destroy(); tray = null })
   ipcMain.handle('file:open', async () => {
     const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: '数据文件', extensions: ['json', 'yaml', 'yml', 'xml', 'txt'] }, { name: '所有文件', extensions: ['*'] }] })
     if (result.canceled || !result.filePaths[0]) return null

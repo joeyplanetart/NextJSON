@@ -56,6 +56,8 @@ interface Window {
     copyAnnotatedImage: (bytes: Uint8Array) => Promise<{ width: number; height: number }>
     onTransferUpdate: (callback: (state: TransferState) => void) => () => void
     onOpenShortcut: (callback: () => void) => () => void
+    consumePendingTool: () => Promise<'screenrecord' | 'scrollshot' | 'transfer' | null>
+    onOpenTool: (callback: (tool: 'screenrecord' | 'scrollshot' | 'transfer') => void) => () => void
   }
 }
 
