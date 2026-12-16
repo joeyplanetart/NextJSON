@@ -137,6 +137,8 @@ bun run pack:mac
 bun run dist:mac
 ```
 
+安装包只包含构建后的前端资源和离线 MP4 导出所需的 FFmpeg，不会重复打包前端依赖；Electron 仅保留英语和中文语言资源。
+
 首次构建前，`build/icon.icns` 可以通过 `scripts/make-icon.swift` 和 macOS 的 `sips`、`iconutil` 重新生成。当前仓库已包含图标。
 
 公开分发需要配置 Apple Developer ID 签名和公证；本地构建无需证书。

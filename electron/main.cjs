@@ -31,7 +31,7 @@ const recordingControlStates = new Map()
 const recordingPreview = createRecordingPreview()
 const recordingExports = new Map()
 const exportedRecordings = new Map()
-const ffmpegBinary = () => require('ffmpeg-static').replace(`${path.sep}app.asar${path.sep}`, `${path.sep}app.asar.unpacked${path.sep}`)
+const ffmpegBinary = () => app.isPackaged ? path.join(process.resourcesPath, 'bin', 'ffmpeg') : require('ffmpeg-static')
 let areaPicker = null
 let recordingShortcutRegistered = false
 const RECORDING_SHORTCUT = 'CommandOrControl+Shift+9'
